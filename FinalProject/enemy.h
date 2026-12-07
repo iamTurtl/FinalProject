@@ -24,8 +24,9 @@ struct Enemy {
 
     float shootTimer;
     float hitFlashTimer;
+    float animTime; // 隨敵人時間流速累計的動畫時鐘（與慢動作／暫停同步）
 
-    // 擊退反彈狀態（Chaser 與 Sniper 皆支援）
+    // 擊退反彈狀態
     Vector2 knockbackVel;
     float knockbackTimer;
 
