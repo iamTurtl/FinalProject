@@ -18,13 +18,27 @@ void SpawnPickup(std::vector<Pickup>& pickups, PickupType type, Vector2 pos) {
 }
 
 void SpawnRandomPickup(std::vector<Pickup>& pickups, Vector2 pos) {
-    int roll = GetRandomValue(0, 3);
-    PickupType type = static_cast<PickupType>(roll);
+    // 權重分配：補血 20%、護盾 20%、射速 30%、雙管 30%（避免補品氾濫）
+    int roll = GetRandomValue(0, 99);
+    PickupType type;
+    if (roll < 20) {
+        type = PickupType::HEAL;
+    }
+    else if (roll < 40) {
+        type = PickupType::SHIELD;
+    }
+    else if (roll < 70) {
+        type = PickupType::RAPID_FIRE;
+    }
+    else {
+        type = PickupType::TWIN_SHOT;
+    }
     SpawnPickup(pickups, type, pos);
 }
 
-void MaybeSpawnEnemyDrop(std::vector<Pickup>& pickups, Vector2 pos, bool guaranteed) {
-    if (guaranteed || GetRandomValue(0, 99) < 65) {
+void MaybeSpawnEnemyDrop(std::vector<Pickup>& pickups, Vector2 pos, bool isElite) {
+    int chance = isElite ? PICKUP_DROP_CHANCE_GUARD : PICKUP_DROP_CHANCE_NORMAL;
+    if (GetRandomValue(0, 99) < chance) {
         SpawnRandomPickup(pickups, pos);
     }
 }
@@ -38,7 +52,7 @@ void SpawnAllPickupsForTest(std::vector<Pickup>& pickups, Vector2 center) {
     SpawnPickup(pickups, PickupType::TWIN_SHOT, { center.x + 105.0f, y });
 }
 
-void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt) {
+void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt, bool magnetEnabled) {
     for (auto& p : pickups) {
         if (!p.active) continue;
 
@@ -57,12 +71,14 @@ void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt) {
         p.vel.x *= damp;
         p.vel.y *= damp;
 
-        // 靠近玩家時磁吸過去
-        Vector2 toPlayer = { player.pos.x - p.pos.x, player.pos.y - p.pos.y };
-        float dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
-        if (dist < PICKUP_MAGNET_RADIUS && dist > 0.001f) {
-            p.pos.x += (toPlayer.x / dist) * PICKUP_MAGNET_SPEED * dt;
-            p.pos.y += (toPlayer.y / dist) * PICKUP_MAGNET_SPEED * dt;
+        // 僅在開啟「磁吸輔助（Easy）」時吸引道具
+        if (magnetEnabled) {
+            Vector2 toPlayer = { player.pos.x - p.pos.x, player.pos.y - p.pos.y };
+            float dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
+            if (dist < PICKUP_MAGNET_RADIUS && dist > 0.001f) {
+                p.pos.x += (toPlayer.x / dist) * PICKUP_MAGNET_SPEED * dt;
+                p.pos.y += (toPlayer.y / dist) * PICKUP_MAGNET_SPEED * dt;
+            }
         }
 
         // 限制留在畫面內
@@ -100,7 +116,6 @@ void DrawPickups(const std::vector<Pickup>& pickups) {
     for (const auto& p : pickups) {
         if (!p.active) continue;
 
-        // 最後 3 秒閃爍提示即將消失
         if (p.lifeTimer < 3.0f && static_cast<int>(p.lifeTimer * 12.0f) % 2 == 0) {
             continue;
         }

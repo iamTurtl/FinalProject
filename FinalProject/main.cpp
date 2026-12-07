@@ -64,7 +64,7 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
         return;
     }
 
-    // Boss 每失去 15% 血量就向下方震出一個強化道具
+    // Boss 每失去 25% 血量震出 1 個強化道具
     while (boss->hp <= arena.nextBossDropHp && arena.nextBossDropHp > 0) {
         Vector2 dropPos = {
             BOSS_POS_X + static_cast<float>(GetRandomValue(-200, 200)),
@@ -126,22 +126,20 @@ static void DrawBackgroundGrid() {
 }
 
 static void DrawHUD(const Player& player, const ArenaManager& arena,
-    const std::vector<Enemy>& enemies, int score) {
-    // 血條
+    const std::vector<Enemy>& enemies, int score, bool magnetAssist) {
+    // 左上角詳細數值條
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
     DrawRectangleLines(20, 20, 220, 20, WHITE);
     DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 23, 15, BLACK);
 
-    // 護盾條
     DrawRectangle(20, 48, 220, 16, DARKGRAY);
     float shieldRatio = static_cast<float>(player.shield) / static_cast<float>(player.maxShield);
     DrawRectangle(20, 48, static_cast<int>(220 * shieldRatio), 16, SKYBLUE);
     DrawRectangleLines(20, 48, 220, 16, WHITE);
     DrawText(TextFormat("SHIELD %d/%d", player.shield, player.maxShield), 28, 50, 13, BLACK);
 
-    // Dash 冷卻條
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
     if (dashReady > 1.0f) dashReady = 1.0f;
@@ -168,8 +166,10 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
     }
 
-    // 分數
+    // 分數與難度模式標示
     DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 230, 20, 24, WHITE);
+    DrawText(magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
+        SCREEN_WIDTH - 230, 50, 15, magnetAssist ? SKYBLUE : LIGHTGRAY);
 
     // Boss 頂部大血條
     const Enemy* boss = FindActiveBoss(enemies);
@@ -204,11 +204,13 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 }
 
 int main() {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Phase 3");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Boss Arena");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
 
     GameState state = GameState::MENU;
+    bool magnetAssist = false; // 預設關閉磁吸（Normal 模式）
+
     Player player;
     UltimateSystem ult;
     std::vector<Bullet> bullets;
@@ -224,6 +226,9 @@ int main() {
 
         // --- UPDATE ---
         if (state == GameState::MENU) {
+            if (IsKeyPressed(KEY_M)) {
+                magnetAssist = !magnetAssist;
+            }
             if (IsKeyPressed(KEY_ENTER)) {
                 ResetGame(player, ult, bullets, enemies, pickups, arena, score);
                 state = GameState::PLAYING;
@@ -258,7 +263,7 @@ int main() {
                 UpdateUltimate(ult, player, bullets, enemies, pickups, score, dt);
                 UpdateBullets(bullets, dt, enemyTimeScale);
                 UpdateEnemies(enemies, player.pos, bullets, dt * enemyTimeScale);
-                UpdatePickups(pickups, player, dt);
+                UpdatePickups(pickups, player, dt, magnetAssist);
                 UpdateArena(arena, enemies, pickups, state, dt * enemyTimeScale);
 
                 // 碰撞判定：玩家子彈 vs 敵人（先判護盾再判本體）
@@ -325,7 +330,10 @@ int main() {
             }
         }
         else if (state == GameState::PAUSED) {
-            if (IsKeyPressed(KEY_ESCAPE)) {
+            if (IsKeyPressed(KEY_M)) {
+                magnetAssist = !magnetAssist;
+            }
+            else if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
@@ -345,11 +353,18 @@ int main() {
         DrawBackgroundGrid();
 
         if (state == GameState::MENU) {
-            DrawText("BULLET HELL - BOSS ARENA", 375, 200, 42, SKYBLUE);
-            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 285, 20, LIGHTGRAY);
-            DrawText("1-4: Switch Ultimate (Swap CD)  |  RMB or E: Cast Ultimate", 300, 320, 20, GOLD);
-            DrawText("Collect Drops for Heal, Shield, Rapid Fire & Twin Barrel!", 335, 355, 20, GREEN);
-            DrawText("Press [ENTER] to Start", 495, 430, 28, YELLOW);
+            DrawText("BULLET HELL - BOSS ARENA", 375, 185, 42, SKYBLUE);
+            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 265, 20, LIGHTGRAY);
+            DrawText("1-4: Switch Ultimate (Swap CD)  |  RMB or E: Cast Ultimate", 300, 300, 20, GOLD);
+            DrawText("Collect Drops for Heal, Shield, Rapid Fire & Twin Barrel!", 335, 335, 20, GREEN);
+
+            const char* assistText = magnetAssist
+                ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
+                : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
+            int atW = MeasureText(assistText, 22);
+            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 390, 22, magnetAssist ? SKYBLUE : ORANGE);
+
+            DrawText("Press [ENTER] to Start", 495, 460, 28, YELLOW);
         }
         else {
             DrawUltimateBackdrop(ult);
@@ -358,7 +373,7 @@ int main() {
             DrawBullets(bullets);
             DrawUltimateEffects(ult, player);
             DrawPlayer(player);
-            DrawHUD(player, arena, enemies, score);
+            DrawHUD(player, arena, enemies, score, magnetAssist);
             DrawUltimateHUD(ult);
 
             Vector2 m = GetMousePosition();
@@ -366,8 +381,13 @@ int main() {
 
             if (state == GameState::PAUSED) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.55f));
-                DrawText("PAUSED", 555, 290, 44, WHITE);
-                DrawText("Press [ESC] to Resume  |  [R] to Restart", 425, 360, 22, LIGHTGRAY);
+                DrawText("PAUSED", 555, 265, 44, WHITE);
+                const char* pauseAssist = magnetAssist
+                    ? "[M] Pickup Magnet Assist: ON (Easy)"
+                    : "[M] Pickup Magnet Assist: OFF (Normal)";
+                int paW = MeasureText(pauseAssist, 20);
+                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, 335, 20, magnetAssist ? SKYBLUE : ORANGE);
+                DrawText("Press [ESC] to Resume  |  [R] to Restart", 425, 385, 22, LIGHTGRAY);
             }
             else if (state == GameState::GAME_OVER) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));

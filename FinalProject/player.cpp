@@ -137,6 +137,58 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool a
     );
 }
 
+static void DrawPlayerOverheadBars(const Player& player) {
+    const int barW = 46;
+    const int shieldH = 4;
+    const int hpH = 5;
+    const int dashH = 3;
+    const int gap = 2;
+    const int totalH = shieldH + hpH + dashH + gap * 2;
+
+    int bx = static_cast<int>(player.pos.x - barW * 0.5f);
+    // 預設畫在角色頭頂；靠近視窗最上緣時自動翻到腳下避免被切掉
+    bool flipBelow = (player.pos.y < 68.0f);
+    int topY = flipBelow
+        ? static_cast<int>(player.pos.y + player.radius + 14.0f)
+        : static_cast<int>(player.pos.y - player.radius - 14.0f - totalH);
+
+    // 半透明底板，確保在密集彈幕上依然清晰
+    DrawRectangle(bx - 2, topY - 2, barW + 4, totalH + 4, Fade(BLACK, 0.58f));
+
+    // 1. 護盾條（最上層，淺藍）
+    float shieldRatio = static_cast<float>(player.shield) / static_cast<float>(player.maxShield);
+    DrawRectangle(bx, topY, barW, shieldH, Fade(DARKGRAY, 0.85f));
+    if (shieldRatio > 0.0f) {
+        DrawRectangle(bx, topY, static_cast<int>(barW * shieldRatio), shieldH, SKYBLUE);
+    }
+
+    // 2. 血量條（中層，依血量綠 → 黃 → 紅）
+    int hpY = topY + shieldH + gap;
+    float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
+    Color hpColor = (hpRatio > 0.5f) ? GREEN : ((hpRatio > 0.25f) ? YELLOW : RED);
+    DrawRectangle(bx, hpY, barW, hpH, Fade(DARKGRAY, 0.85f));
+    if (hpRatio > 0.0f) {
+        DrawRectangle(bx, hpY, static_cast<int>(barW * hpRatio), hpH, hpColor);
+    }
+
+    // 3. Dash 冷卻條（最下層，就緒亮黃、冷卻橘色）
+    int dashY = hpY + hpH + gap;
+    float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
+    if (dashReady < 0.0f) dashReady = 0.0f;
+    if (dashReady > 1.0f) dashReady = 1.0f;
+    DrawRectangle(bx, dashY, barW, dashH, Fade(DARKGRAY, 0.85f));
+    DrawRectangle(bx, dashY, static_cast<int>(barW * dashReady), dashH,
+        (dashReady >= 1.0f) ? YELLOW : ORANGE);
+
+    // 若處於大招無敵期間，在狀態條外側顯示剩餘無敵秒數
+    if (player.ultInvulnTimer > 0.0f) {
+        const char* invText = TextFormat("INVULN %.1fs", player.ultInvulnTimer);
+        int tw = MeasureText(invText, 11);
+        int ty = flipBelow ? (dashY + dashH + 4) : (topY - 14);
+        DrawText(invText, static_cast<int>(player.pos.x) - tw / 2, ty, 11, Color{ 130, 245, 255, 255 });
+    }
+}
+
 void DrawPlayer(const Player& player) {
     bool twin = (player.twinShotTimer > 0.0f);
     bool rapid = (player.rapidFireTimer > 0.0f);
@@ -148,9 +200,11 @@ void DrawPlayer(const Player& player) {
     // 大招無敵光環（Chrono / Restore）
     if (player.ultInvulnTimer > 0.0f) {
         float pulse = 2.5f * std::sin(static_cast<float>(GetTime()) * 14.0f);
-        DrawCircleV(player.pos, player.radius + 13.0f + pulse, Fade(SKYBLUE, 0.22f));
+        DrawCircleV(player.pos, player.radius + 14.0f + pulse, Fade(SKYBLUE, 0.24f));
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
-            player.radius + 11.0f + pulse, Color{ 120, 240, 255, 255 });
+            player.radius + 12.0f + pulse, Color{ 120, 245, 255, 255 });
+        DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
+            player.radius + 9.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
     }
 
     Color bodyColor = BLUE;
@@ -190,6 +244,9 @@ void DrawPlayer(const Player& player) {
     if (player.shield > 0) {
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius + 5.0f, SKYBLUE);
     }
+
+    // 畫角色頭頂的護盾 / 血量 / Dash 精簡狀態條
+    DrawPlayerOverheadBars(player);
 }
 
 bool IsPlayerInvincible(const Player& player) {
