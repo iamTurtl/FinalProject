@@ -13,6 +13,7 @@ void InitPlayer(Player& player) {
     player.maxShield = PLAYER_MAX_SHIELD;
 
     player.fireTimer = 0.0f;
+    player.twinShot = false;
 
     player.isDashing = false;
     player.dashDir = { 0.0f, -1.0f };
@@ -74,21 +75,41 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt) {
         player.pos.y += moveInput.y * PLAYER_SPEED * dt;
     }
 
-    // 限制在視窗範圍內
     if (player.pos.x < player.radius) player.pos.x = player.radius;
     if (player.pos.x > SCREEN_WIDTH - player.radius) player.pos.x = SCREEN_WIDTH - player.radius;
     if (player.pos.y < player.radius) player.pos.y = player.radius;
     if (player.pos.y > SCREEN_HEIGHT - player.radius) player.pos.y = SCREEN_HEIGHT - player.radius;
 
-    // 6. 滑鼠左鍵射擊（長條形能量彈）
+    // 6. 滑鼠左鍵射擊（支援單管／雙管）
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && player.fireTimer <= 0.0f) {
-        Vector2 muzzle = {
+        Vector2 baseMuzzle = {
             player.pos.x + player.aimDir.x * (player.radius + 10.0f),
             player.pos.y + player.aimDir.y * (player.radius + 10.0f)
         };
-        SpawnBullet(bullets, muzzle, player.aimDir,
-            PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS, PLAYER_BULLET_LENGTH,
-            PLAYER_BULLET_DAMAGE, true, SKYBLUE);
+
+        if (player.twinShot) {
+            Vector2 perp = { -player.aimDir.y, player.aimDir.x };
+            Vector2 leftMuzzle = {
+                baseMuzzle.x - perp.x * PLAYER_TWIN_OFFSET,
+                baseMuzzle.y - perp.y * PLAYER_TWIN_OFFSET
+            };
+            Vector2 rightMuzzle = {
+                baseMuzzle.x + perp.x * PLAYER_TWIN_OFFSET,
+                baseMuzzle.y + perp.y * PLAYER_TWIN_OFFSET
+            };
+            SpawnBullet(bullets, leftMuzzle, player.aimDir,
+                PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS, PLAYER_BULLET_LENGTH,
+                PLAYER_BULLET_DAMAGE, true, GOLD);
+            SpawnBullet(bullets, rightMuzzle, player.aimDir,
+                PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS, PLAYER_BULLET_LENGTH,
+                PLAYER_BULLET_DAMAGE, true, GOLD);
+        }
+        else {
+            SpawnBullet(bullets, baseMuzzle, player.aimDir,
+                PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS, PLAYER_BULLET_LENGTH,
+                PLAYER_BULLET_DAMAGE, true, SKYBLUE);
+        }
+
         player.fireTimer = PLAYER_FIRE_COOLDOWN;
     }
 
@@ -116,14 +137,30 @@ void DrawPlayer(const Player& player) {
         bodyColor = WHITE;
     }
 
-    Vector2 gunEnd = {
-        player.pos.x + player.aimDir.x * (player.radius + 10.0f),
-        player.pos.y + player.aimDir.y * (player.radius + 10.0f)
-    };
-    DrawLineEx(player.pos, gunEnd, 5.0f, LIGHTGRAY);
+    // 畫單管或雙管槍管
+    if (player.twinShot) {
+        Vector2 perp = { -player.aimDir.y, player.aimDir.x };
+        float gunLen = player.radius + 11.0f;
+
+        Vector2 lStart = { player.pos.x - perp.x * PLAYER_TWIN_OFFSET, player.pos.y - perp.y * PLAYER_TWIN_OFFSET };
+        Vector2 lEnd = { lStart.x + player.aimDir.x * gunLen, lStart.y + player.aimDir.y * gunLen };
+        Vector2 rStart = { player.pos.x + perp.x * PLAYER_TWIN_OFFSET, player.pos.y + perp.y * PLAYER_TWIN_OFFSET };
+        Vector2 rEnd = { rStart.x + player.aimDir.x * gunLen, rStart.y + player.aimDir.y * gunLen };
+
+        DrawLineEx(lStart, lEnd, 4.5f, GOLD);
+        DrawLineEx(rStart, rEnd, 4.5f, GOLD);
+    }
+    else {
+        Vector2 gunEnd = {
+            player.pos.x + player.aimDir.x * (player.radius + 10.0f),
+            player.pos.y + player.aimDir.y * (player.radius + 10.0f)
+        };
+        DrawLineEx(player.pos, gunEnd, 5.0f, LIGHTGRAY);
+    }
 
     DrawCircleV(player.pos, player.radius, bodyColor);
-    DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius, WHITE);
+    DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius,
+        player.twinShot ? GOLD : WHITE);
 
     if (player.shield > 0) {
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius + 5.0f, SKYBLUE);

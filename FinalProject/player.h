@@ -18,6 +18,7 @@ struct Player {
     int maxShield;
 
     float fireTimer;
+    bool twinShot; // 雙管射擊強化狀態
 
     bool isDashing;
     Vector2 dashDir;

@@ -20,7 +20,6 @@ static void ResetGame(Player& player, std::vector<Bullet>& bullets,
     enemies.clear();
     score = 0;
 
-    // 開場直接生成頂部巨型 Boss
     SpawnBoss(enemies);
 
     arena.summonTimer = 2.8f;
@@ -38,6 +37,14 @@ static int CountActiveMinions(const std::vector<Enemy>& enemies) {
     return count;
 }
 
+static int CountActiveGuards(const std::vector<Enemy>& enemies) {
+    int count = 0;
+    for (const auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD) ++count;
+    }
+    return count;
+}
+
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies, GameState& state, float dt) {
     if (arena.bannerTimer > 0.0f) {
         arena.bannerTimer -= dt;
@@ -49,7 +56,6 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies, GameSt
         return;
     }
 
-    // 偵測半血進入第二階段
     float hpRatio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
     if (boss->bossPhase == 2 && !arena.phase2Announced) {
         arena.phase2Announced = true;
@@ -59,30 +65,28 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies, GameSt
         arena.summonTimer = 1.5f;
     }
 
-    // 根據 Boss 血量階段週期性召喚小怪（場上小怪上限 5 隻）
     arena.summonTimer -= dt;
     if (arena.summonTimer <= 0.0f) {
         if (CountActiveMinions(enemies) < 5) {
+            bool canSpawnGuard = (CountActiveGuards(enemies) < GUARD_MAX_ACTIVE);
+
             if (hpRatio > 0.75f) {
-                // 100%~75%：Chaser 與少量 Sniper
                 int roll = GetRandomValue(0, 99);
                 SpawnEnemyAtEdge(enemies, (roll < 70) ? EnemyType::CHASER : EnemyType::SNIPER);
                 arena.summonTimer = 3.2f;
             }
             else if (hpRatio > 0.50f) {
-                // 75%~50%：三種小怪全部加入
                 int roll = GetRandomValue(0, 99);
                 if (roll < 40) SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
-                else if (roll < 70) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
-                else SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
+                else if (roll < 70 || !canSpawnGuard) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
+                else SpawnBossGuard(enemies);
                 arena.summonTimer = 2.8f;
             }
             else {
-                // 50%~0%（第二階段）：更頻繁召喚，偏重狙擊與盾牌怪
                 int roll = GetRandomValue(0, 99);
                 if (roll < 30) SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
-                else if (roll < 65) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
-                else SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
+                else if (roll < 65 || !canSpawnGuard) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
+                else SpawnBossGuard(enemies);
                 arena.summonTimer = 2.3f;
             }
         }
@@ -127,10 +131,14 @@ static void DrawHUD(const Player& player, const ArenaManager& arena, const std::
     DrawRectangleLines(20, 72, 220, 14, WHITE);
     DrawText((dashReady >= 1.0f) ? "DASH READY [SPACE]" : "DASH RECHARGING...", 28, 73, 12, BLACK);
 
+    // 目前武器模式提示
+    DrawText(player.twinShot ? "WEAPON: TWIN BARREL" : "WEAPON: SINGLE",
+        20, 94, 15, player.twinShot ? GOLD : LIGHTGRAY);
+
     // 分數
     DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 230, 20, 24, WHITE);
 
-    // Boss 頂部大血條（含 50% 階段分隔線）
+    // Boss 頂部大血條
     const Enemy* boss = FindActiveBoss(enemies);
     if (boss != nullptr) {
         int barW = 540;
@@ -142,7 +150,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena, const std::
 
         DrawRectangle(bx, by, barW, barH, DARKGRAY);
         DrawRectangle(bx, by, static_cast<int>(barW * ratio), barH, phase2 ? RED : MAGENTA);
-        // 50% 轉階段刻度線
         DrawLine(bx + barW / 2, by, bx + barW / 2, by + barH, YELLOW);
         DrawRectangleLines(bx, by, barW, barH, WHITE);
 
@@ -159,11 +166,12 @@ static void DrawHUD(const Player& player, const ArenaManager& arena, const std::
     }
 
     // 測試用快捷鍵提示
-    DrawText("[F5] Boss 50% HP (Phase 2)  |  [F6] Spawn Shielded Guard", SCREEN_WIDTH - 460, SCREEN_HEIGHT - 26, 15, GRAY);
+    DrawText("[F5] Boss Phase 2  |  [F6] Deploy Boss Guard  |  [F7] Toggle Twin Barrel",
+        SCREEN_WIDTH - 595, SCREEN_HEIGHT - 26, 15, GRAY);
 }
 
 int main() {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Phase 2 Revised");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Boss Arena");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
 
@@ -191,15 +199,18 @@ int main() {
                 state = GameState::PAUSED;
             }
             else {
-                // 測試快捷鍵：F5 直接把 Boss 切到半血進 Phase 2；F6 立刻生一隻盾牌怪測試破盾
+                // 測試快捷鍵
                 if (IsKeyPressed(KEY_F5)) {
                     Enemy* boss = FindActiveBoss(enemies);
                     if (boss != nullptr && boss->hp > boss->maxHp / 2) {
                         boss->hp = boss->maxHp / 2;
                     }
                 }
-                if (IsKeyPressed(KEY_F6)) {
-                    SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
+                if (IsKeyPressed(KEY_F6) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
+                    SpawnBossGuard(enemies);
+                }
+                if (IsKeyPressed(KEY_F7)) {
+                    player.twinShot = !player.twinShot;
                 }
 
                 UpdatePlayer(player, bullets, dt);
@@ -207,7 +218,7 @@ int main() {
                 UpdateEnemies(enemies, player.pos, bullets, dt);
                 UpdateArena(arena, enemies, state, dt);
 
-                // 碰撞判定：玩家子彈 vs 敵人（先判盾牌再判本體）
+                // 碰撞判定：玩家子彈 vs 敵人（先判護盾再判本體）
                 for (auto& b : bullets) {
                     if (!b.active || !b.fromPlayer) continue;
                     for (auto& e : enemies) {
@@ -235,19 +246,27 @@ int main() {
                 }
 
                 // 碰撞判定：敵人子彈 vs 玩家
-                for (auto& b : bullets) {
-                    if (!b.active || b.fromPlayer) continue;
-                    if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
-                        b.active = false;
-                        DamagePlayer(player, b.damage);
+                if (!IsPlayerInvincible(player)) {
+                    for (auto& b : bullets) {
+                        if (!b.active || b.fromPlayer) continue;
+                        if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
+                            b.active = false;
+                            DamagePlayer(player, b.damage);
+                            break; // 扣血後立刻進入無敵幀，避免同幀把旁邊的子彈也吃掉
+                        }
                     }
                 }
 
-                // 碰撞判定：敵人本體 vs 玩家
+                // 碰撞判定：敵人本體 vs 玩家（Chaser 撞擊會被彈開）
                 for (auto& e : enemies) {
                     if (!e.active) continue;
                     if (CheckCollisionCircles(player.pos, player.radius, e.pos, e.radius)) {
-                        DamagePlayer(player, e.contactDamage);
+                        if (!player.isDashing) {
+                            DamagePlayer(player, e.contactDamage);
+                            if (e.type == EnemyType::CHASER) {
+                                ApplyChaserKnockback(e, player.pos);
+                            }
+                        }
                     }
                 }
 

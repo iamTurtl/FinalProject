@@ -56,15 +56,33 @@ void SpawnSniper(std::vector<Enemy>& enemies, Vector2 pos) {
     enemies.push_back(e);
 }
 
-void SpawnShieldedGuard(std::vector<Enemy>& enemies, Vector2 pos) {
-    Enemy e = MakeBaseEnemy(EnemyType::SHIELDED_GUARD, pos);
+void SpawnBossGuard(std::vector<Enemy>& enemies) {
+    // 從 Boss 機體下緣左右其中一側部署而出
+    int existingGuards = 0;
+    for (const auto& existing : enemies) {
+        if (existing.active && existing.type == EnemyType::SHIELDED_GUARD) {
+            ++existingGuards;
+        }
+    }
+
+    float startAngle = (existingGuards % 2 == 0) ? (PI * 0.5f - 0.55f) : (PI * 0.5f + 0.55f);
+    float startRadius = BOSS_RADIUS + 14.0f;
+    Vector2 startPos = {
+        BOSS_POS_X + std::cos(startAngle) * startRadius,
+        BOSS_POS_Y + std::sin(startAngle) * startRadius
+    };
+
+    Enemy e = MakeBaseEnemy(EnemyType::SHIELDED_GUARD, startPos);
     e.radius = GUARD_RADIUS;
-    e.speed = GUARD_SPEED;
+    e.speed = 0.0f;
     e.hp = GUARD_MAX_HP;
     e.maxHp = GUARD_MAX_HP;
     e.shieldHp = GUARD_SHIELD_MAX_HP;
     e.maxShieldHp = GUARD_SHIELD_MAX_HP;
     e.shieldRegenTimer = 0.0f;
+    e.guardOrbitAngle = startAngle;
+    e.guardCurrentRadius = startRadius;
+    e.facingDir = { std::cos(startAngle), std::sin(startAngle) };
     e.contactDamage = GUARD_CONTACT_DAMAGE;
     e.scoreValue = GUARD_SCORE;
     enemies.push_back(e);
@@ -73,7 +91,7 @@ void SpawnShieldedGuard(std::vector<Enemy>& enemies, Vector2 pos) {
 void SpawnBoss(std::vector<Enemy>& enemies) {
     Enemy e = MakeBaseEnemy(EnemyType::BOSS, { BOSS_POS_X, BOSS_POS_Y });
     e.radius = BOSS_RADIUS;
-    e.speed = 0.0f; // 固定在頂部不移動
+    e.speed = 0.0f;
     e.hp = BOSS_MAX_HP;
     e.maxHp = BOSS_MAX_HP;
     e.contactDamage = BOSS_CONTACT_DAMAGE;
@@ -92,19 +110,22 @@ void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type) {
         SpawnBoss(enemies);
         return;
     }
+    if (type == EnemyType::SHIELDED_GUARD) {
+        SpawnBossGuard(enemies);
+        return;
+    }
 
-    // 從左、右、下邊緣進場，避免直接重疊在頂部 Boss 臉上
     int side = GetRandomValue(0, 2);
     Vector2 pos = { 0.0f, 0.0f };
     const float offset = 28.0f;
 
-    if (side == 0) {        // 左側
+    if (side == 0) {
         pos = { -offset, static_cast<float>(GetRandomValue(220, SCREEN_HEIGHT - 80)) };
     }
-    else if (side == 1) { // 右側
+    else if (side == 1) {
         pos = { SCREEN_WIDTH + offset, static_cast<float>(GetRandomValue(220, SCREEN_HEIGHT - 80)) };
     }
-    else {                // 下方
+    else {
         pos = { static_cast<float>(GetRandomValue(80, SCREEN_WIDTH - 80)), SCREEN_HEIGHT + offset };
     }
 
@@ -114,9 +135,14 @@ void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type) {
     else if (type == EnemyType::SNIPER) {
         SpawnSniper(enemies, pos);
     }
-    else if (type == EnemyType::SHIELDED_GUARD) {
-        SpawnShieldedGuard(enemies, pos);
-    }
+}
+
+void ApplyChaserKnockback(Enemy& enemy, Vector2 fromPos) {
+    if (enemy.type != EnemyType::CHASER) return;
+
+    Vector2 away = NormalizeVec({ enemy.pos.x - fromPos.x, enemy.pos.y - fromPos.y });
+    enemy.knockbackVel = { away.x * CHASER_KNOCKBACK_SPEED, away.y * CHASER_KNOCKBACK_SPEED };
+    enemy.knockbackTimer = CHASER_KNOCKBACK_DURATION;
 }
 
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
@@ -127,7 +153,6 @@ bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
     float threshold = std::cos(GUARD_SHIELD_HALF_ANGLE_DEG * DEG2RAD);
     if (dot < threshold) return false;
 
-    // 護盾吸收傷害；歸零時碎裂並啟動再生倒數
     enemy.shieldHp -= damage;
     enemy.shieldFlashTimer = 0.12f;
     if (enemy.shieldHp <= 0) {
@@ -209,10 +234,9 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
     bool phase2 = (e.hp <= e.maxHp / 2);
     if (phase2 && e.bossPhase == 1) {
         e.bossPhase = 2;
-        e.shootTimer = 0.7f; // 進二階給一點喘息與節奏感
+        e.shootTimer = 0.7f;
     }
 
-    // 固定位置不移動，僅旋轉裝甲外環
     e.visualAngle += (phase2 ? 42.0f : 22.0f) * dt;
 
     e.patternTimer -= dt;
@@ -228,7 +252,6 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
     float spawnDist = e.radius - 6.0f;
 
     if (e.bossPattern == 0) {
-        // 模式 0：大型慢速扇形彈（子彈最大、速度最慢）
         Vector2 toPlayer = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
         float baseAngle = std::atan2(toPlayer.y, toPlayer.x);
         int count = phase2 ? 7 : 5;
@@ -249,7 +272,6 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
         e.shootTimer = phase2 ? 1.05f : 1.25f;
     }
     else if (e.bossPattern == 1) {
-        // 模式 1：環形擴散彈（一階中型彈；二階變成「大小交錯」環形彈）
         int count = phase2 ? 18 : 14;
         float step = (2.0f * PI) / static_cast<float>(count);
         for (int i = 0; i < count; ++i) {
@@ -258,17 +280,14 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
             Vector2 origin = { e.pos.x + dir.x * spawnDist, e.pos.y + dir.y * spawnDist };
 
             if (phase2 && (i % 2 == 0)) {
-                // 二階偶數發：大型金色重彈
                 SpawnBullet(bullets, origin, dir, 185.0f, 11.0f, 22.0f,
                     BOSS_BULLET_DAMAGE, false, GOLD);
             }
             else if (phase2) {
-                // 二階奇數發：細長紫紅彈
                 SpawnBullet(bullets, origin, dir, 215.0f, 4.5f, 16.0f,
                     BOSS_BULLET_DAMAGE, false, MAGENTA);
             }
             else {
-                // 一階：中型粉紅長條彈
                 SpawnBullet(bullets, origin, dir, 190.0f, 7.0f, 18.0f,
                     BOSS_BULLET_DAMAGE, false, Color{ 255, 75, 130, 255 });
             }
@@ -277,7 +296,6 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
         e.shootTimer = phase2 ? 1.15f : 1.35f;
     }
     else {
-        // 模式 2：細長旋轉螺旋彈（子彈最細長、慢中帶密）
         int arms = phase2 ? 5 : 3;
         float armStep = (2.0f * PI) / static_cast<float>(arms);
         float bSpeed = phase2 ? 220.0f : 200.0f;
@@ -297,6 +315,16 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
 
 void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
     std::vector<Bullet>& bullets, float dt) {
+    // 先統計場上護衛數量，讓 1 隻居中、2 隻對稱展開在 Boss 前方
+    int totalGuards = 0;
+    for (const auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD) ++totalGuards;
+    }
+    int guardIndex = 0;
+    float bossToPlayerAngle = std::atan2(playerPos.y - BOSS_POS_Y, playerPos.x - BOSS_POS_X);
+    if (bossToPlayerAngle < 0.2f) bossToPlayerAngle = 0.2f;
+    if (bossToPlayerAngle > PI - 0.2f) bossToPlayerAngle = PI - 0.2f;
+
     for (auto& e : enemies) {
         if (!e.active) continue;
 
@@ -304,19 +332,70 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
         if (e.shieldFlashTimer > 0.0f) e.shieldFlashTimer -= dt;
 
         if (e.type == EnemyType::CHASER) {
-            Vector2 dir = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
-            e.facingDir = dir;
-            e.pos.x += dir.x * e.speed * dt;
-            e.pos.y += dir.y * e.speed * dt;
+            if (e.knockbackTimer > 0.0f) {
+                e.knockbackTimer -= dt;
+                e.pos.x += e.knockbackVel.x * dt;
+                e.pos.y += e.knockbackVel.y * dt;
+
+                float damp = std::exp(-6.5f * dt);
+                e.knockbackVel.x *= damp;
+                e.knockbackVel.y *= damp;
+
+                // 避免被彈出畫面外
+                if (e.pos.x < e.radius) e.pos.x = e.radius;
+                if (e.pos.x > SCREEN_WIDTH - e.radius) e.pos.x = SCREEN_WIDTH - e.radius;
+                if (e.pos.y < e.radius) e.pos.y = e.radius;
+                if (e.pos.y > SCREEN_HEIGHT - e.radius) e.pos.y = SCREEN_HEIGHT - e.radius;
+            }
+            else {
+                Vector2 dir = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
+                e.facingDir = dir;
+                e.pos.x += dir.x * e.speed * dt;
+                e.pos.y += dir.y * e.speed * dt;
+            }
         }
         else if (e.type == EnemyType::SNIPER) {
             UpdateSniper(e, playerPos, bullets, dt);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            Vector2 dir = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
-            e.facingDir = RotateTowards(e.facingDir, dir, GUARD_TURN_SPEED * dt);
-            e.pos.x += dir.x * e.speed * dt;
-            e.pos.y += dir.y * e.speed * dt;
+            // 計算護衛隊形目標角度：1 隻擋正中央，2 隻對稱擋在左右翼
+            float slotOffset = 0.0f;
+            if (totalGuards == 2) {
+                slotOffset = (guardIndex == 0) ? -0.44f : 0.44f;
+            }
+            else if (totalGuards >= 3) {
+                float step = 0.55f;
+                slotOffset = (guardIndex - (totalGuards - 1) * 0.5f) * step;
+            }
+            ++guardIndex;
+
+            float targetAngle = bossToPlayerAngle + slotOffset;
+            if (targetAngle < 0.18f) targetAngle = 0.18f;
+            if (targetAngle > PI - 0.18f) targetAngle = PI - 0.18f;
+
+            // 平滑沿著 Boss 周圍軌道移動
+            float angleDiff = targetAngle - e.guardOrbitAngle;
+            float maxStep = GUARD_ORBIT_SPEED * dt;
+            if (angleDiff > maxStep) angleDiff = maxStep;
+            if (angleDiff < -maxStep) angleDiff = -maxStep;
+            e.guardOrbitAngle += angleDiff;
+
+            // 部署動畫：從 Boss 邊緣平滑展開到護衛軌道半徑
+            if (e.guardCurrentRadius < GUARD_ORBIT_RADIUS) {
+                e.guardCurrentRadius += 150.0f * dt;
+                if (e.guardCurrentRadius > GUARD_ORBIT_RADIUS) {
+                    e.guardCurrentRadius = GUARD_ORBIT_RADIUS;
+                }
+            }
+
+            e.pos = {
+                BOSS_POS_X + std::cos(e.guardOrbitAngle) * e.guardCurrentRadius,
+                BOSS_POS_Y + std::sin(e.guardOrbitAngle) * e.guardCurrentRadius
+            };
+
+            // 盾牌正面緩慢轉向玩家
+            Vector2 dirToPlayer = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
+            e.facingDir = RotateTowards(e.facingDir, dirToPlayer, GUARD_TURN_SPEED * dt);
 
             // 護盾碎裂後的再生倒數
             if (e.shieldHp <= 0) {
@@ -324,7 +403,7 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
                 if (e.shieldRegenTimer <= 0.0f) {
                     e.shieldHp = e.maxShieldHp;
                     e.shieldRegenTimer = 0.0f;
-                    e.shieldFlashTimer = 0.2f; // 再生完成時閃一下提示
+                    e.shieldFlashTimer = 0.2f;
                 }
             }
         }
@@ -353,7 +432,7 @@ static void DrawShieldArc(const Enemy& e) {
             shieldColor = WHITE;
         }
         else if (ratio <= 0.4f) {
-            shieldColor = YELLOW; // 快碎裂時變黃警告
+            shieldColor = YELLOW;
         }
         float thickness = (e.shieldFlashTimer > 0.0f) ? 7.0f : 5.0f;
 
@@ -367,7 +446,6 @@ static void DrawShieldArc(const Enemy& e) {
         }
     }
     else {
-        // 碎裂再生中：先畫暗灰底弧，再依進度填滿淡藍恢復弧線
         float regenProgress = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
         if (regenProgress < 0.0f) regenProgress = 0.0f;
         if (regenProgress > 1.0f) regenProgress = 1.0f;
@@ -413,12 +491,14 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
             DrawPolyLinesEx(e.pos, 4, e.radius + 3.0f, 0.0f, 2.0f, VIOLET);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
+            // 畫一條淡藍能量連結線連接 Boss，呈現護衛無人機的感覺
+            DrawLineEx({ BOSS_POS_X, BOSS_POS_Y }, e.pos, 2.0f, Fade(SKYBLUE, 0.22f));
+
             Color color = (e.hitFlashTimer > 0.0f) ? WHITE : ORANGE;
             DrawPoly(e.pos, 6, e.radius, 0.0f, color);
             DrawPolyLinesEx(e.pos, 6, e.radius, 0.0f, 2.0f, GOLD);
             DrawShieldArc(e);
 
-            // 護盾血條（放在本體血條上方，清楚顯示護盾剩餘與再生狀態）
             float barW = e.radius * 2.2f;
             int bx = static_cast<int>(e.pos.x - barW * 0.5f);
             int by = static_cast<int>(e.pos.y - e.radius - 19.0f);
@@ -438,20 +518,16 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
             Color midColor = phase2 ? Color{ 120, 15, 35, 255 } : Color{ 70, 20, 95, 255 };
             Color rimColor = phase2 ? GOLD : MAGENTA;
 
-            // 外層八角要塞裝甲
             DrawPoly(e.pos, 8, e.radius, e.visualAngle, outerColor);
             DrawPolyLinesEx(e.pos, 8, e.radius, e.visualAngle, 4.0f, rimColor);
 
-            // 中層反向旋轉六角環
             DrawPoly(e.pos, 6, e.radius * 0.68f, -e.visualAngle * 1.4f, midColor);
             DrawPolyLinesEx(e.pos, 6, e.radius * 0.68f, -e.visualAngle * 1.4f, 2.5f, Fade(WHITE, 0.7f));
 
-            // 內層能量核心
             DrawCircleV(e.pos, e.radius * 0.34f, phase2 ? RED : VIOLET);
             DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), e.radius * 0.34f, WHITE);
         }
 
-        // 一般小怪血條
         if (e.type != EnemyType::BOSS && e.hp < e.maxHp) {
             float barW = e.radius * 2.2f;
             float barH = 5.0f;

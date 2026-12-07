@@ -24,11 +24,17 @@ struct Enemy {
     float shootTimer;
     float hitFlashTimer;
 
-    // Shielded Guard 專用護盾狀態
+    // Chaser 撞擊反彈狀態
+    Vector2 knockbackVel;
+    float knockbackTimer;
+
+    // Shielded Guard 護衛軌道與護盾狀態
     int shieldHp;
     int maxShieldHp;
     float shieldRegenTimer;
     float shieldFlashTimer;
+    float guardOrbitAngle;
+    float guardCurrentRadius;
 
     // Sniper 瞄準狀態
     bool isCharging;
@@ -46,10 +52,11 @@ struct Enemy {
 
 void SpawnChaser(std::vector<Enemy>& enemies, Vector2 pos);
 void SpawnSniper(std::vector<Enemy>& enemies, Vector2 pos);
-void SpawnShieldedGuard(std::vector<Enemy>& enemies, Vector2 pos);
+void SpawnBossGuard(std::vector<Enemy>& enemies);
 void SpawnBoss(std::vector<Enemy>& enemies);
 void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type);
 
+void ApplyChaserKnockback(Enemy& enemy, Vector2 fromPos);
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
 Enemy* FindActiveBoss(std::vector<Enemy>& enemies);
 const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies);
