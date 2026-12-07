@@ -3,6 +3,24 @@
 #include <algorithm>
 #include <cmath>
 
+static Vector2 LocalToWorld(Vector2 origin, Vector2 forward, float fwd, float right) {
+    Vector2 rightVec = { -forward.y, forward.x };
+    return {
+        origin.x + forward.x * fwd + rightVec.x * right,
+        origin.y + forward.y * fwd + rightVec.y * right
+    };
+}
+
+static void DrawTriSafe(Vector2 a, Vector2 b, Vector2 c, Color color) {
+    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (cross > 0.0f) {
+        DrawTriangle(a, c, b, color);
+    }
+    else {
+        DrawTriangle(a, b, c, color);
+    }
+}
+
 void InitPlayer(Player& player) {
     player.pos = { SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.78f };
     player.aimDir = { 0.0f, -1.0f };
@@ -53,12 +71,10 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     }
 
     // 3. 更新冷卻與計時器
-    // 技能冷卻與 Buff 倒數吃 skillCdDt（大招 1 開啟時會同步變慢）
     if (player.dashCooldownTimer > 0.0f) player.dashCooldownTimer -= skillCdDt;
     if (player.rapidFireTimer > 0.0f) player.rapidFireTimer -= skillCdDt;
     if (player.twinShotTimer > 0.0f) player.twinShotTimer -= skillCdDt;
 
-    // 射擊間隔、無敵時間與破盾特效吃 realDt
     if (player.fireTimer > 0.0f) player.fireTimer -= realDt;
     if (player.invulnTimer > 0.0f) player.invulnTimer -= realDt;
     if (player.ultInvulnTimer > 0.0f) player.ultInvulnTimer -= realDt;
@@ -82,7 +98,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     if (player.isDashing) {
         player.pos.x += player.dashDir.x * DASH_SPEED * moveDt;
         player.pos.y += player.dashDir.y * DASH_SPEED * moveDt;
-        player.ghosts.push_back({ player.pos, 0.6f });
+        player.ghosts.push_back({ player.pos, player.aimDir, 0.65f });
 
         player.dashTimer -= moveDt;
         if (player.dashTimer <= 0.0f) {
@@ -142,13 +158,34 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
 
     // 7. 淡出衝刺殘影
     for (auto& g : player.ghosts) {
-        g.alpha -= 3.5f * moveDt;
+        g.alpha -= 3.6f * moveDt;
     }
     player.ghosts.erase(
         std::remove_if(player.ghosts.begin(), player.ghosts.end(),
             [](const DashGhost& g) { return g.alpha <= 0.0f; }),
         player.ghosts.end()
     );
+}
+
+static void DrawFighterSilhouette(Vector2 pos, Vector2 dir, Color fill, Color outline) {
+    Vector2 nose = LocalToWorld(pos, dir, 22.0f, 0.0f);
+    Vector2 leftTip = LocalToWorld(pos, dir, -10.0f, -19.0f);
+    Vector2 rightTip = LocalToWorld(pos, dir, -10.0f, 19.0f);
+    Vector2 leftIn = LocalToWorld(pos, dir, -7.0f, -7.5f);
+    Vector2 rightIn = LocalToWorld(pos, dir, -7.0f, 7.5f);
+    Vector2 tail = LocalToWorld(pos, dir, -15.0f, 0.0f);
+
+    DrawTriSafe(nose, leftTip, leftIn, fill);
+    DrawTriSafe(nose, rightTip, rightIn, fill);
+    DrawTriSafe(nose, leftIn, tail, fill);
+    DrawTriSafe(nose, rightIn, tail, fill);
+
+    DrawLineEx(nose, leftTip, 1.8f, outline);
+    DrawLineEx(nose, rightTip, 1.8f, outline);
+    DrawLineEx(leftTip, leftIn, 1.8f, outline);
+    DrawLineEx(rightTip, rightIn, 1.8f, outline);
+    DrawLineEx(leftIn, tail, 1.8f, outline);
+    DrawLineEx(rightIn, tail, 1.8f, outline);
 }
 
 static void DrawPlayerOverheadBars(const Player& player) {
@@ -160,14 +197,14 @@ static void DrawPlayerOverheadBars(const Player& player) {
     const int totalH = shieldH + hpH + dashH + gap * 2;
 
     int bx = static_cast<int>(player.pos.x - barW * 0.5f);
-    bool flipBelow = (player.pos.y < 68.0f);
+    bool flipBelow = (player.pos.y < 76.0f);
     int topY = flipBelow
-        ? static_cast<int>(player.pos.y + player.radius + 14.0f)
-        : static_cast<int>(player.pos.y - player.radius - 14.0f - totalH);
+        ? static_cast<int>(player.pos.y + player.radius + 18.0f)
+        : static_cast<int>(player.pos.y - player.radius - 18.0f - totalH);
 
     DrawRectangle(bx - 2, topY - 2, barW + 4, totalH + 4, Fade(BLACK, 0.58f));
 
-    // 1. 護盾層數條（1 層滿藍，0 層暗灰）
+    // 1. 護盾層數條
     DrawRectangle(bx, topY, barW, shieldH, Fade(DARKGRAY, 0.85f));
     if (player.shieldLayers > 0) {
         DrawRectangle(bx, topY, barW, shieldH, Color{ 90, 225, 255, 255 });
@@ -191,7 +228,6 @@ static void DrawPlayerOverheadBars(const Player& player) {
     DrawRectangle(bx, dashY, static_cast<int>(barW * dashReady), dashH,
         (dashReady >= 1.0f) ? YELLOW : ORANGE);
 
-    // 若有大招無敵倒數，顯示在狀態條外側
     if (player.ultInvulnTimer > 0.0f) {
         const char* invText = TextFormat("INVULN %.1fs", player.ultInvulnTimer);
         int tw = MeasureText(invText, 11);
@@ -203,8 +239,9 @@ static void DrawPlayerOverheadBars(const Player& player) {
 void DrawPlayer(const Player& player) {
     bool twin = (player.twinShotTimer > 0.0f);
     bool rapid = (player.rapidFireTimer > 0.0f);
+    float t = static_cast<float>(GetTime());
 
-    // 破盾衝擊波特效（青白擴散環）
+    // 破盾衝擊波特效
     if (player.shieldBreakWaveTimer > 0.0f) {
         float progress = 1.0f - (player.shieldBreakWaveTimer / PLAYER_SHIELD_BREAK_WAVE_TIME);
         float radius = player.radius + progress * (PLAYER_SHIELD_BREAK_RADIUS - player.radius);
@@ -218,61 +255,114 @@ void DrawPlayer(const Player& player) {
             radius - 4.0f, Fade(SKYBLUE, alpha));
     }
 
+    // 1. 戰機輪廓衝刺殘影
     for (const auto& g : player.ghosts) {
-        DrawCircleV(g.pos, player.radius, Fade(SKYBLUE, g.alpha));
+        DrawFighterSilhouette(g.pos, g.dir, Fade(SKYBLUE, g.alpha * 0.45f), Fade(WHITE, g.alpha * 0.7f));
     }
 
-    // 大招無敵光環（Chrono / Restore）
+    // 2. 大招無敵光環（Chrono / Restore）
     if (player.ultInvulnTimer > 0.0f) {
-        float pulse = 2.5f * std::sin(static_cast<float>(GetTime()) * 14.0f);
-        DrawCircleV(player.pos, player.radius + 14.0f + pulse, Fade(SKYBLUE, 0.24f));
+        float pulse = 2.5f * std::sin(t * 14.0f);
+        DrawCircleV(player.pos, player.radius + 17.0f + pulse, Fade(SKYBLUE, 0.22f));
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
-            player.radius + 12.0f + pulse, Color{ 120, 245, 255, 255 });
+            player.radius + 15.0f + pulse, Color{ 120, 245, 255, 255 });
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
-            player.radius + 9.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
+            player.radius + 12.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
     }
 
-    // 破盾／受擊閃白無敵效果
+    // 3. 尾端推進火焰
+    float flicker = 4.0f * std::sin(t * 48.0f);
+    float flameLen = (player.isDashing ? 34.0f : 23.0f) + flicker;
+    Vector2 flameBaseL = LocalToWorld(player.pos, player.aimDir, -13.0f, -5.0f);
+    Vector2 flameBaseR = LocalToWorld(player.pos, player.aimDir, -13.0f, 5.0f);
+    Vector2 flameTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen, 0.0f);
+    Vector2 innerL = LocalToWorld(player.pos, player.aimDir, -13.0f, -2.5f);
+    Vector2 innerR = LocalToWorld(player.pos, player.aimDir, -13.0f, 2.5f);
+    Vector2 innerTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen * 0.55f, 0.0f);
+
+    Color flameOuter = twin ? ORANGE : (rapid ? YELLOW : Color{ 45, 195, 255, 255 });
+    DrawTriSafe(flameBaseL, flameBaseR, flameTip, Fade(flameOuter, 0.85f));
+    DrawTriSafe(innerL, innerR, innerTip, WHITE);
+
+    // 4. 決定機體配色（閃白無敵／衝刺／正常）
     bool flashingWhite = (player.invulnTimer > 0.0f && static_cast<int>(player.invulnTimer * 18) % 2 == 0);
-    Color bodyColor = BLUE;
+    Color wingColor = Color{ 32, 92, 195, 255 };
+    Color bodyColor = Color{ 70, 165, 255, 255 };
+    Color trimColor = twin ? GOLD : (rapid ? YELLOW : Color{ 170, 235, 255, 255 });
+    Color canopyColor = Color{ 195, 250, 255, 255 };
+
     if (player.isDashing) {
-        bodyColor = Fade(SKYBLUE, 0.75f);
+        wingColor = Fade(SKYBLUE, 0.7f);
+        bodyColor = Fade(WHITE, 0.85f);
+        trimColor = WHITE;
     }
     else if (flashingWhite) {
+        wingColor = WHITE;
         bodyColor = WHITE;
+        trimColor = SKYBLUE;
+        canopyColor = SKYBLUE;
     }
 
-    // 單管或雙管槍管
-    Color gunColor = flashingWhite ? WHITE : (twin ? GOLD : (rapid ? YELLOW : LIGHTGRAY));
+    // 5. 雙管強化副砲（撿到 2X 時在兩翼展開金色砲管）
     if (twin) {
-        Vector2 perp = { -player.aimDir.y, player.aimDir.x };
-        float gunLen = player.radius + 12.0f;
-
-        Vector2 lStart = { player.pos.x - perp.x * PLAYER_TWIN_OFFSET, player.pos.y - perp.y * PLAYER_TWIN_OFFSET };
-        Vector2 lEnd = { lStart.x + player.aimDir.x * gunLen, lStart.y + player.aimDir.y * gunLen };
-        Vector2 rStart = { player.pos.x + perp.x * PLAYER_TWIN_OFFSET, player.pos.y + perp.y * PLAYER_TWIN_OFFSET };
-        Vector2 rEnd = { rStart.x + player.aimDir.x * gunLen, rStart.y + player.aimDir.y * gunLen };
-
-        DrawLineEx(lStart, lEnd, 4.5f, gunColor);
-        DrawLineEx(rStart, rEnd, 4.5f, gunColor);
-    }
-    else {
-        Vector2 gunEnd = {
-            player.pos.x + player.aimDir.x * (player.radius + 10.0f),
-            player.pos.y + player.aimDir.y * (player.radius + 10.0f)
-        };
-        DrawLineEx(player.pos, gunEnd, 5.0f, gunColor);
+        Vector2 lStart = LocalToWorld(player.pos, player.aimDir, -1.0f, -PLAYER_TWIN_OFFSET - 1.5f);
+        Vector2 lEnd = LocalToWorld(player.pos, player.aimDir, 20.0f, -PLAYER_TWIN_OFFSET - 1.5f);
+        Vector2 rStart = LocalToWorld(player.pos, player.aimDir, -1.0f, PLAYER_TWIN_OFFSET + 1.5f);
+        Vector2 rEnd = LocalToWorld(player.pos, player.aimDir, 20.0f, PLAYER_TWIN_OFFSET + 1.5f);
+        DrawLineEx(lStart, lEnd, 4.0f, flashingWhite ? WHITE : GOLD);
+        DrawLineEx(rStart, rEnd, 4.0f, flashingWhite ? WHITE : GOLD);
+        DrawCircleV(lEnd, 2.5f, WHITE);
+        DrawCircleV(rEnd, 2.5f, WHITE);
     }
 
-    DrawCircleV(player.pos, player.radius, bodyColor);
-    DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius,
-        twin ? GOLD : (rapid ? YELLOW : WHITE));
+    // 6. Phantom 前掠翼戰機主體
+    Vector2 nose = LocalToWorld(player.pos, player.aimDir, 22.0f, 0.0f);
+    Vector2 shoulderL = LocalToWorld(player.pos, player.aimDir, 4.0f, -6.5f);
+    Vector2 shoulderR = LocalToWorld(player.pos, player.aimDir, 4.0f, 6.5f);
+    Vector2 wingTipL = LocalToWorld(player.pos, player.aimDir, -9.0f, -20.0f);
+    Vector2 wingTipR = LocalToWorld(player.pos, player.aimDir, -9.0f, 20.0f);
+    Vector2 wingBackL = LocalToWorld(player.pos, player.aimDir, -14.0f, -15.0f);
+    Vector2 wingBackR = LocalToWorld(player.pos, player.aimDir, -14.0f, 15.0f);
+    Vector2 rearL = LocalToWorld(player.pos, player.aimDir, -9.0f, -6.0f);
+    Vector2 rearR = LocalToWorld(player.pos, player.aimDir, -9.0f, 6.0f);
+    Vector2 tail = LocalToWorld(player.pos, player.aimDir, -15.0f, 0.0f);
 
-    // 1 層實體護盾外框（青藍六邊能量盾）
+    // 左右機翼
+    DrawTriSafe(shoulderL, wingTipL, rearL, wingColor);
+    DrawTriSafe(wingTipL, wingBackL, rearL, wingColor);
+    DrawTriSafe(shoulderR, wingTipR, rearR, wingColor);
+    DrawTriSafe(wingTipR, wingBackR, rearR, wingColor);
+
+    // 中央機身
+    DrawTriSafe(nose, shoulderL, tail, bodyColor);
+    DrawTriSafe(nose, shoulderR, tail, bodyColor);
+
+    // 機身輪廓發光線
+    DrawLineEx(nose, shoulderL, 2.0f, trimColor);
+    DrawLineEx(shoulderL, wingTipL, 2.0f, trimColor);
+    DrawLineEx(wingTipL, wingBackL, 1.8f, trimColor);
+    DrawLineEx(wingBackL, rearL, 1.8f, trimColor);
+    DrawLineEx(rearL, tail, 1.8f, trimColor);
+
+    DrawLineEx(nose, shoulderR, 2.0f, trimColor);
+    DrawLineEx(shoulderR, wingTipR, 2.0f, trimColor);
+    DrawLineEx(wingTipR, wingBackR, 1.8f, trimColor);
+    DrawLineEx(wingBackR, rearR, 1.8f, trimColor);
+    DrawLineEx(rearR, tail, 1.8f, trimColor);
+
+    // 駕駛艙菱形玻璃
+    Vector2 cockF = LocalToWorld(player.pos, player.aimDir, 10.0f, 0.0f);
+    Vector2 cockL = LocalToWorld(player.pos, player.aimDir, 1.0f, -3.8f);
+    Vector2 cockR = LocalToWorld(player.pos, player.aimDir, 1.0f, 3.8f);
+    Vector2 cockB = LocalToWorld(player.pos, player.aimDir, -5.5f, 0.0f);
+    DrawTriSafe(cockF, cockL, cockB, canopyColor);
+    DrawTriSafe(cockF, cockR, cockB, canopyColor);
+
+    // 7. 1 層實體六邊能量護盾
     if (player.shieldLayers > 0) {
-        float shieldRot = static_cast<float>(GetTime()) * 35.0f;
-        DrawCircleV(player.pos, player.radius + 6.5f, Fade(SKYBLUE, 0.14f));
-        DrawPolyLinesEx(player.pos, 6, player.radius + 8.0f, shieldRot, 2.5f, Color{ 95, 225, 255, 255 });
+        float shieldRot = t * 38.0f;
+        DrawCircleV(player.pos, player.radius + 9.0f, Fade(SKYBLUE, 0.13f));
+        DrawPolyLinesEx(player.pos, 6, player.radius + 11.0f, shieldRot, 2.4f, Color{ 95, 230, 255, 255 });
     }
 
     DrawPlayerOverheadBars(player);
@@ -285,7 +375,6 @@ bool IsPlayerInvincible(const Player& player) {
 bool DamagePlayer(Player& player, int amount) {
     if (IsPlayerInvincible(player) || amount <= 0) return false;
 
-    // 擁有護盾層數：抵擋整次攻擊、護盾碎裂、進入更長閃白無敵
     if (player.shieldLayers > 0) {
         player.shieldLayers -= 1;
         player.invulnTimer = PLAYER_SHIELD_BREAK_INVULN;

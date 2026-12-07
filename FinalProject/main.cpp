@@ -8,6 +8,154 @@
 #include <vector>
 #include <cmath>
 
+struct Star {
+    Vector2 pos;
+    float speed;
+    float radius;
+    float twinklePhase;
+    float twinkleSpeed;
+    int layer; // 0: 遠景微星, 1: 中景閃爍星, 2: 近景亮星塵
+    Color color;
+};
+
+struct NebulaCloud {
+    Vector2 pos;
+    float radius;
+    float speedY;
+    Color normalColor;
+    Color phase2Color;
+};
+
+struct SpaceBackground {
+    std::vector<Star> stars;
+    std::vector<NebulaCloud> nebulae;
+    float phase2Blend;
+};
+
+static void InitSpaceBackground(SpaceBackground& bg) {
+    bg.stars.clear();
+    bg.nebulae.clear();
+    bg.phase2Blend = 0.0f;
+
+    const Color starPalette[4] = {
+        Color{ 225, 238, 255, 255 },
+        Color{ 170, 215, 255, 255 },
+        Color{ 255, 240, 215, 255 },
+        Color{ 210, 190, 255, 255 }
+    };
+
+    const int counts[3] = { 75, 45, 24 };
+    for (int layer = 0; layer < 3; ++layer) {
+        for (int i = 0; i < counts[layer]; ++i) {
+            Star s{};
+            s.pos = {
+                static_cast<float>(GetRandomValue(0, SCREEN_WIDTH)),
+                static_cast<float>(GetRandomValue(0, SCREEN_HEIGHT))
+            };
+            s.layer = layer;
+            if (layer == 0) {
+                s.speed = static_cast<float>(GetRandomValue(12, 24));
+                s.radius = 1.0f;
+            }
+            else if (layer == 1) {
+                s.speed = static_cast<float>(GetRandomValue(34, 58));
+                s.radius = 1.5f;
+            }
+            else {
+                s.speed = static_cast<float>(GetRandomValue(78, 125));
+                s.radius = 2.1f;
+            }
+            s.twinklePhase = static_cast<float>(GetRandomValue(0, 628)) / 100.0f;
+            s.twinkleSpeed = static_cast<float>(GetRandomValue(18, 45)) / 10.0f;
+            s.color = starPalette[GetRandomValue(0, 3)];
+            bg.stars.push_back(s);
+        }
+    }
+
+    // 4 團柔和星雲光暈
+    bg.nebulae.push_back({ { 230.0f, 190.0f }, 280.0f, 5.5f,
+                           Color{ 65, 35, 130, 52 }, Color{ 130, 25, 55, 62 } });
+    bg.nebulae.push_back({ { 1030.0f, 260.0f }, 310.0f, 4.5f,
+                           Color{ 22, 75, 128, 46 }, Color{ 115, 28, 65, 55 } });
+    bg.nebulae.push_back({ { 640.0f, 520.0f }, 340.0f, 3.8f,
+                           Color{ 48, 30, 105, 40 }, Color{ 95, 20, 48, 52 } });
+    bg.nebulae.push_back({ { 320.0f, 640.0f }, 240.0f, 6.2f,
+                           Color{ 25, 88, 118, 36 }, Color{ 110, 32, 42, 46 } });
+}
+
+static Color LerpColorRGBA(Color a, Color b, float t) {
+    return Color{
+        static_cast<unsigned char>(a.r + (b.r - a.r) * t),
+        static_cast<unsigned char>(a.g + (b.g - a.g) * t),
+        static_cast<unsigned char>(a.b + (b.b - a.b) * t),
+        static_cast<unsigned char>(a.a + (b.a - a.a) * t)
+    };
+}
+
+static void UpdateSpaceBackground(SpaceBackground& bg, float dt, bool bossPhase2) {
+    float targetBlend = bossPhase2 ? 1.0f : 0.0f;
+    bg.phase2Blend += (targetBlend - bg.phase2Blend) * (2.5f * dt);
+    if (bg.phase2Blend < 0.0f) bg.phase2Blend = 0.0f;
+    if (bg.phase2Blend > 1.0f) bg.phase2Blend = 1.0f;
+
+    float speedBoost = 1.0f + bg.phase2Blend * 0.55f;
+
+    for (auto& n : bg.nebulae) {
+        n.pos.y += n.speedY * speedBoost * dt;
+        if (n.pos.y - n.radius > SCREEN_HEIGHT) {
+            n.pos.y = -n.radius;
+            n.pos.x = static_cast<float>(GetRandomValue(120, SCREEN_WIDTH - 120));
+        }
+    }
+
+    for (auto& s : bg.stars) {
+        s.pos.y += s.speed * speedBoost * dt;
+        s.twinklePhase += s.twinkleSpeed * dt;
+        if (s.pos.y > SCREEN_HEIGHT + 12.0f) {
+            s.pos.y = -12.0f;
+            s.pos.x = static_cast<float>(GetRandomValue(0, SCREEN_WIDTH));
+        }
+    }
+}
+
+static void DrawSpaceBackground(const SpaceBackground& bg) {
+    // 深空垂直漸層
+    Color topCol = LerpColorRGBA(Color{ 6, 9, 22, 255 }, Color{ 22, 6, 18, 255 }, bg.phase2Blend);
+    Color botCol = LerpColorRGBA(Color{ 12, 18, 38, 255 }, Color{ 16, 10, 26, 255 }, bg.phase2Blend);
+    DrawRectangleGradientV(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, topCol, botCol);
+
+    // 星雲光暈
+    for (const auto& n : bg.nebulae) {
+        Color c = LerpColorRGBA(n.normalColor, n.phase2Color, bg.phase2Blend);
+        DrawCircleGradient(n.pos, n.radius, c, Color{ c.r, c.g, c.b, 0 });
+    }
+
+    // 三層視差星空
+    for (const auto& s : bg.stars) {
+        float twinkle = 0.55f + 0.45f * std::sin(s.twinklePhase);
+        float baseAlpha = (s.layer == 0) ? 0.38f : ((s.layer == 1) ? 0.68f : 0.92f);
+        Color col = Fade(s.color, baseAlpha * twinkle);
+
+        if (s.layer == 2) {
+            // 近景星塵帶微弱速度拖尾
+            float trail = 4.0f + bg.phase2Blend * 5.0f;
+            DrawLineEx({ s.pos.x, s.pos.y - trail }, s.pos, 1.4f, Fade(s.color, 0.35f * twinkle));
+        }
+        DrawCircleV(s.pos, s.radius, col);
+    }
+}
+
+static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
+    Color c = ultReady ? GOLD : Color{ 140, 235, 255, 255 };
+    float r = ultReady ? 11.0f : 9.0f;
+    DrawCircleLines(static_cast<int>(m.x), static_cast<int>(m.y), r, Fade(c, 0.9f));
+    DrawLineEx({ m.x - r - 5.0f, m.y }, { m.x - r + 2.0f, m.y }, 1.8f, c);
+    DrawLineEx({ m.x + r - 2.0f, m.y }, { m.x + r + 5.0f, m.y }, 1.8f, c);
+    DrawLineEx({ m.x, m.y - r - 5.0f }, { m.x, m.y - r + 2.0f }, 1.8f, c);
+    DrawLineEx({ m.x, m.y + r - 2.0f }, { m.x, m.y + r + 5.0f }, 1.8f, c);
+    DrawCircleV(m, 2.0f, WHITE);
+}
+
 struct ArenaManager {
     float summonTimer;
     bool phase2Announced;
@@ -66,7 +214,6 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
     std::vector<Enemy>& enemies) {
     const float rSq = PLAYER_SHIELD_BREAK_RADIUS * PLAYER_SHIELD_BREAK_RADIUS;
 
-    // 1. 清除小範圍內的敵方子彈
     for (auto& b : bullets) {
         if (!b.active || b.fromPlayer) continue;
         float dx = b.pos.x - origin.x;
@@ -76,7 +223,6 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
         }
     }
 
-    // 2. 彈開周圍敵人（Chaser 與 Sniper）
     for (auto& e : enemies) {
         if (!e.active) continue;
         float dx = e.pos.x - origin.x;
@@ -158,17 +304,6 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
         else {
             arena.summonTimer = 1.2f;
         }
-    }
-}
-
-static void DrawBackgroundGrid() {
-    ClearBackground(Color{ 18, 22, 32, 255 });
-    Color gridColor = Color{ 30, 36, 52, 255 };
-    for (int x = 0; x < SCREEN_WIDTH; x += 64) {
-        DrawLine(x, 0, x, SCREEN_HEIGHT, gridColor);
-    }
-    for (int y = 0; y < SCREEN_HEIGHT; y += 64) {
-        DrawLine(0, y, SCREEN_WIDTH, y, gridColor);
     }
 }
 
@@ -285,7 +420,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 }
 
 int main() {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Boss Arena");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Phantom Dash - Deep Space Arena");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
 
@@ -293,6 +428,9 @@ int main() {
     bool magnetAssist = false;
     bool sandboxMode = false;
     bool godMode = false;
+
+    SpaceBackground spaceBg;
+    InitSpaceBackground(spaceBg);
 
     Player player;
     UltimateSystem ult;
@@ -309,6 +447,7 @@ int main() {
 
         // --- UPDATE ---
         if (state == GameState::MENU) {
+            UpdateSpaceBackground(spaceBg, dt, false);
             if (IsKeyPressed(KEY_M)) {
                 magnetAssist = !magnetAssist;
             }
@@ -398,6 +537,10 @@ int main() {
                 float ultActiveDt = dt * simScale;
                 float arenaDt = dt * totalSlow;
 
+                const Enemy* bossPtr = FindActiveBoss(enemies);
+                bool bossPhase2 = (bossPtr != nullptr && bossPtr->bossPhase == 2);
+                UpdateSpaceBackground(spaceBg, dt * totalSlow, bossPhase2);
+
                 bool allowShooting = !wheelOpen && !IsUltimateChannelingLaser(ult);
                 bool allowUltCast = !wheelOpen;
 
@@ -441,7 +584,7 @@ int main() {
                     }
                 }
 
-                // 碰撞判定：敵人子彈 vs 玩家（God Mode / Dash / 無敵期間直接穿透不吃彈）
+                // 碰撞判定：敵人子彈 vs 玩家
                 if (!godMode && !IsPlayerInvincible(player)) {
                     for (auto& b : bullets) {
                         if (!b.active || b.fromPlayer) continue;
@@ -499,6 +642,7 @@ int main() {
             }
         }
         else if (state == GameState::GAME_OVER || state == GameState::WIN) {
+            UpdateSpaceBackground(spaceBg, dt * 0.35f, false);
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R)) {
                 ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
@@ -510,22 +654,23 @@ int main() {
 
         // --- DRAW ---
         BeginDrawing();
-        DrawBackgroundGrid();
+        DrawSpaceBackground(spaceBg);
 
         if (state == GameState::MENU) {
-            DrawText("BULLET HELL - BOSS ARENA", 375, 165, 42, SKYBLUE);
-            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 245, 20, LIGHTGRAY);
-            DrawText("Hold [SHIFT] Wheel or [1-4]: Switch Ultimate  |  [RMB / E]: Cast", 275, 280, 20, GOLD);
-            DrawText("1-Layer Shield breaks into Bullet-Clear & Knockback Blast!", 320, 315, 20, Color{ 95, 225, 255, 255 });
+            DrawText("PHANTOM DASH", 465, 155, 48, SKYBLUE);
+            DrawText("DEEP SPACE BULLET-HELL ARENA", 468, 212, 20, LIGHTGRAY);
+            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 270, 20, LIGHTGRAY);
+            DrawText("Hold [SHIFT] Wheel or [1-4]: Switch Ultimate  |  [RMB / E]: Cast", 275, 305, 20, GOLD);
+            DrawText("1-Layer Shield breaks into Bullet-Clear & Knockback Blast!", 320, 340, 20, Color{ 95, 225, 255, 255 });
 
             const char* assistText = magnetAssist
                 ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
                 : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
             int atW = MeasureText(assistText, 21);
-            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 370, 21, magnetAssist ? SKYBLUE : ORANGE);
+            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 392, 21, magnetAssist ? SKYBLUE : ORANGE);
 
-            DrawText("Press [ENTER] to Start Boss Battle", 415, 435, 26, YELLOW);
-            DrawText("Press [TAB] to Enter Demo Sandbox", 425, 480, 24, GOLD);
+            DrawText("Press [ENTER] to Start Boss Battle", 415, 455, 26, YELLOW);
+            DrawText("Press [TAB] to Enter Demo Sandbox", 425, 498, 24, GOLD);
         }
         else {
             DrawUltimateBackdrop(ult);
@@ -539,15 +684,15 @@ int main() {
             if (godMode) {
                 float pulse = 2.0f * std::sin(static_cast<float>(GetTime()) * 10.0f);
                 DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
-                    player.radius + 11.0f + pulse, GOLD);
+                    player.radius + 14.0f + pulse, GOLD);
             }
 
             DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode);
             DrawUltimateHUD(ult);
             DrawUltimateWheel(ult);
 
-            Vector2 m = GetMousePosition();
-            DrawCircleLines(static_cast<int>(m.x), static_cast<int>(m.y), 8.0f, YELLOW);
+            bool ultReady = (ult.energy >= ult.maxEnergy && ult.castCooldownTimer <= 0.0f);
+            DrawSciFiCrosshair(GetMousePosition(), ultReady);
 
             if (state == GameState::PAUSED) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.55f));

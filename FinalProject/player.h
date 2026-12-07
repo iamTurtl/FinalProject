@@ -5,6 +5,7 @@
 
 struct DashGhost {
     Vector2 pos;
+    Vector2 dir;
     float alpha;
 };
 
@@ -33,7 +34,7 @@ struct Player {
     float dashTimer;
     float dashCooldownTimer;
 
-    // 無敵時間（受擊／破盾閃白無敵 與 大招無敵分開管理）
+    // 無敵時間
     float invulnTimer;
     float ultInvulnTimer;
 
@@ -46,7 +47,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
 void DrawPlayer(const Player& player);
 
 bool IsPlayerInvincible(const Player& player);
-bool DamagePlayer(Player& player, int amount); // 若此次受擊震碎護盾，回傳 true
+bool DamagePlayer(Player& player, int amount);
 void HealPlayer(Player& player, int amount);
 void AddPlayerShield(Player& player, int layers = 1);
 void ApplyRapidFireBuff(Player& player, float duration);

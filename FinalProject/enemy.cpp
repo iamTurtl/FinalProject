@@ -8,6 +8,24 @@ static Vector2 NormalizeVec(Vector2 v) {
     return { v.x / len, v.y / len };
 }
 
+static Vector2 LocalToWorld(Vector2 origin, Vector2 forward, float fwd, float right) {
+    Vector2 rightVec = { -forward.y, forward.x };
+    return {
+        origin.x + forward.x * fwd + rightVec.x * right,
+        origin.y + forward.y * fwd + rightVec.y * right
+    };
+}
+
+static void DrawTriSafe(Vector2 a, Vector2 b, Vector2 c, Color color) {
+    float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (cross > 0.0f) {
+        DrawTriangle(a, c, b, color);
+    }
+    else {
+        DrawTriangle(a, b, c, color);
+    }
+}
+
 static Vector2 RotateTowards(Vector2 current, Vector2 target, float maxDeltaAngle) {
     float curAngle = std::atan2(current.y, current.x);
     float tgtAngle = std::atan2(target.y, target.x);
@@ -142,7 +160,6 @@ void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos, float speed, float durat
     enemy.knockbackVel = { away.x * speed, away.y * speed };
     enemy.knockbackTimer = duration;
 
-    // 狙擊怪被彈開時會中斷蓄力瞄準
     if (enemy.type == EnemyType::SNIPER && enemy.isCharging) {
         enemy.isCharging = false;
         enemy.aimLocked = false;
@@ -262,7 +279,7 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
         e.shootTimer = 0.7f;
     }
 
-    e.visualAngle += (phase2 ? 42.0f : 22.0f) * dt;
+    e.visualAngle += (phase2 ? 44.0f : 22.0f) * dt;
 
     e.patternTimer -= dt;
     if (e.patternTimer <= 0.0f) {
@@ -431,28 +448,42 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
 static void DrawShieldArc(const Enemy& e) {
     float centerAngle = std::atan2(e.facingDir.y, e.facingDir.x);
     float halfRad = GUARD_SHIELD_HALF_ANGLE_DEG * DEG2RAD;
-    float shieldRadius = e.radius + 9.0f;
-    const int segments = 14;
+    float shieldRadius = e.radius + 10.0f;
+    const int segments = 16;
 
     if (e.shieldHp > 0) {
         float ratio = static_cast<float>(e.shieldHp) / static_cast<float>(e.maxShieldHp);
-        Color shieldColor = SKYBLUE;
+        Color glowColor = SKYBLUE;
+        Color coreColor = Color{ 195, 245, 255, 255 };
         if (e.shieldFlashTimer > 0.0f) {
-            shieldColor = WHITE;
+            glowColor = WHITE;
+            coreColor = WHITE;
         }
         else if (ratio <= 0.4f) {
-            shieldColor = YELLOW;
+            glowColor = ORANGE;
+            coreColor = YELLOW;
         }
-        float thickness = (e.shieldFlashTimer > 0.0f) ? 7.0f : 5.0f;
+        float glowThick = (e.shieldFlashTimer > 0.0f) ? 11.0f : 9.0f;
+        float coreThick = (e.shieldFlashTimer > 0.0f) ? 4.5f : 3.2f;
 
         Vector2 prev{};
+        Vector2 startPt{};
+        Vector2 endPt{};
         for (int i = 0; i <= segments; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(segments);
             float a = (centerAngle - halfRad) + t * (2.0f * halfRad);
             Vector2 pt = { e.pos.x + std::cos(a) * shieldRadius, e.pos.y + std::sin(a) * shieldRadius };
-            if (i > 0) DrawLineEx(prev, pt, thickness, shieldColor);
+            if (i == 0) startPt = pt;
+            if (i == segments) endPt = pt;
+            if (i > 0) {
+                DrawLineEx(prev, pt, glowThick, Fade(glowColor, 0.35f));
+                DrawLineEx(prev, pt, coreThick, coreColor);
+            }
             prev = pt;
         }
+        // 護盾兩端能量節點
+        DrawCircleV(startPt, 3.2f, coreColor);
+        DrawCircleV(endPt, 3.2f, coreColor);
     }
     else {
         float regenProgress = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
@@ -467,7 +498,7 @@ static void DrawShieldArc(const Enemy& e) {
             if (i > 0) {
                 DrawLineEx(prev, pt, 2.0f, Fade(GRAY, 0.35f));
                 if (t <= regenProgress) {
-                    DrawLineEx(prev, pt, 3.0f, Fade(SKYBLUE, 0.6f));
+                    DrawLineEx(prev, pt, 3.5f, Fade(SKYBLUE, 0.7f));
                 }
             }
             prev = pt;
@@ -475,69 +506,292 @@ static void DrawShieldArc(const Enemy& e) {
     }
 }
 
+static void DrawChaserModel(const Enemy& e, float timeSec) {
+    // 擊退時微幅旋轉翻滾，增加被彈開的視覺回饋
+    Vector2 dir = e.facingDir;
+    if (e.knockbackTimer > 0.0f) {
+        float baseA = std::atan2(dir.y, dir.x);
+        float spin = (CHASER_KNOCKBACK_DURATION - e.knockbackTimer) * 16.0f;
+        dir = { std::cos(baseA + spin), std::sin(baseA + spin) };
+    }
+
+    bool hit = (e.hitFlashTimer > 0.0f);
+    Color wingCol = hit ? WHITE : Color{ 155, 22, 42, 255 };
+    Color bodyCol = hit ? WHITE : Color{ 235, 50, 65, 255 };
+    Color edgeCol = hit ? SKYBLUE : Color{ 255, 130, 110, 255 };
+
+    // 尾部噴焰
+    float flame = 12.0f + 3.5f * std::sin(timeSec * 36.0f + e.pos.x * 0.1f);
+    Vector2 fL = LocalToWorld(e.pos, dir, -7.0f, -4.5f);
+    Vector2 fR = LocalToWorld(e.pos, dir, -7.0f, 4.5f);
+    Vector2 fTip = LocalToWorld(e.pos, dir, -7.0f - flame, 0.0f);
+    DrawTriSafe(fL, fR, fTip, Fade(ORANGE, 0.85f));
+
+    // 箭矢主體與掠翼
+    Vector2 nose = LocalToWorld(e.pos, dir, 21.0f, 0.0f);
+    Vector2 wingL = LocalToWorld(e.pos, dir, -14.0f, -18.0f);
+    Vector2 wingR = LocalToWorld(e.pos, dir, -14.0f, 18.0f);
+    Vector2 midL = LocalToWorld(e.pos, dir, -5.0f, -6.5f);
+    Vector2 midR = LocalToWorld(e.pos, dir, -5.0f, 6.5f);
+    Vector2 notch = LocalToWorld(e.pos, dir, -9.0f, 0.0f);
+
+    DrawTriSafe(nose, wingL, midL, wingCol);
+    DrawTriSafe(nose, wingR, midR, wingCol);
+    DrawTriSafe(nose, midL, notch, bodyCol);
+    DrawTriSafe(nose, midR, notch, bodyCol);
+
+    DrawLineEx(nose, wingL, 1.8f, edgeCol);
+    DrawLineEx(nose, wingR, 1.8f, edgeCol);
+    DrawLineEx(wingL, midL, 1.5f, edgeCol);
+    DrawLineEx(wingR, midR, 1.5f, edgeCol);
+    DrawLineEx(midL, notch, 1.5f, edgeCol);
+    DrawLineEx(midR, notch, 1.5f, edgeCol);
+
+    // 亮黃核心感測點
+    Vector2 eye = LocalToWorld(e.pos, dir, 4.0f, 0.0f);
+    DrawCircleV(eye, 3.5f, hit ? RED : YELLOW);
+}
+
+static void DrawSniperModel(const Enemy& e, float timeSec) {
+    Vector2 dir = e.facingDir;
+    Vector2 muzzle = LocalToWorld(e.pos, dir, 25.0f, 0.0f);
+
+    // 蓄力雷射預警線與槍口聚能環
+    if (e.isCharging) {
+        Vector2 laserEnd = {
+            muzzle.x + dir.x * 1400.0f,
+            muzzle.y + dir.y * 1400.0f
+        };
+        float chargeRatio = 1.0f - (e.shootTimer / SNIPER_CHARGE_TIME);
+        if (chargeRatio < 0.0f) chargeRatio = 0.0f;
+        if (chargeRatio > 1.0f) chargeRatio = 1.0f;
+
+        if (e.aimLocked) {
+            float pulse = (static_cast<int>(timeSec * 30.0f) % 2 == 0) ? 1.0f : 0.65f;
+            DrawLineEx(muzzle, laserEnd, 6.5f, Fade(RED, 0.28f * pulse));
+            DrawLineEx(muzzle, laserEnd, 2.6f, Fade(Color{ 255, 90, 120, 255 }, 0.95f * pulse));
+        }
+        else {
+            DrawLineEx(muzzle, laserEnd, 4.0f, Fade(YELLOW, 0.16f));
+            DrawLineEx(muzzle, laserEnd, 1.6f, Fade(YELLOW, 0.55f));
+        }
+
+        float ringR = 17.0f * (1.0f - chargeRatio * 0.72f);
+        DrawCircleLines(static_cast<int>(muzzle.x), static_cast<int>(muzzle.y),
+            ringR, e.aimLocked ? RED : MAGENTA);
+        DrawCircleV(muzzle, 3.0f + chargeRatio * 3.0f, e.aimLocked ? WHITE : MAGENTA);
+    }
+
+    bool hit = (e.hitFlashTimer > 0.0f);
+    Color wingCol = hit ? WHITE : Color{ 85, 28, 130, 255 };
+    Color bodyCol = hit ? WHITE : Color{ 150, 50, 215, 255 };
+    Color edgeCol = hit ? SKYBLUE : Color{ 235, 135, 255, 255 };
+
+    // 雙軌長狙擊砲管
+    Vector2 railL0 = LocalToWorld(e.pos, dir, 4.0f, -3.5f);
+    Vector2 railL1 = LocalToWorld(e.pos, dir, 25.0f, -2.5f);
+    Vector2 railR0 = LocalToWorld(e.pos, dir, 4.0f, 3.5f);
+    Vector2 railR1 = LocalToWorld(e.pos, dir, 25.0f, 2.5f);
+    DrawLineEx(railL0, railL1, 2.8f, hit ? WHITE : LIGHTGRAY);
+    DrawLineEx(railR0, railR1, 2.8f, hit ? WHITE : LIGHTGRAY);
+
+    // 細長穩定翼
+    Vector2 wRootL = LocalToWorld(e.pos, dir, 2.0f, -7.0f);
+    Vector2 wTipL = LocalToWorld(e.pos, dir, -11.0f, -22.0f);
+    Vector2 wBackL = LocalToWorld(e.pos, dir, -15.0f, -8.0f);
+    Vector2 wRootR = LocalToWorld(e.pos, dir, 2.0f, 7.0f);
+    Vector2 wTipR = LocalToWorld(e.pos, dir, -11.0f, 22.0f);
+    Vector2 wBackR = LocalToWorld(e.pos, dir, -15.0f, 8.0f);
+    DrawTriSafe(wRootL, wTipL, wBackL, wingCol);
+    DrawTriSafe(wRootR, wTipR, wBackR, wingCol);
+    DrawLineEx(wRootL, wTipL, 1.8f, edgeCol);
+    DrawLineEx(wTipL, wBackL, 1.5f, edgeCol);
+    DrawLineEx(wRootR, wTipR, 1.8f, edgeCol);
+    DrawLineEx(wTipR, wBackR, 1.5f, edgeCol);
+
+    // 菱形機身
+    Vector2 front = LocalToWorld(e.pos, dir, 15.0f, 0.0f);
+    Vector2 left = LocalToWorld(e.pos, dir, -1.0f, -9.5f);
+    Vector2 right = LocalToWorld(e.pos, dir, -1.0f, 9.5f);
+    Vector2 back = LocalToWorld(e.pos, dir, -17.0f, 0.0f);
+    DrawTriSafe(front, left, back, bodyCol);
+    DrawTriSafe(front, right, back, bodyCol);
+    DrawLineEx(front, left, 2.0f, edgeCol);
+    DrawLineEx(left, back, 2.0f, edgeCol);
+    DrawLineEx(back, right, 2.0f, edgeCol);
+    DrawLineEx(right, front, 2.0f, edgeCol);
+
+    // 核心瞄準鏡
+    DrawCircleV(e.pos, 4.5f, e.isCharging ? WHITE : MAGENTA);
+    DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), 6.5f, edgeCol);
+}
+
+static void DrawGuardModel(const Enemy& e, bool bossAlive, float timeSec) {
+    // 連結 Boss 的脈動能量線＋流動光點
+    if (bossAlive) {
+        Vector2 bossPos = { BOSS_POS_X, BOSS_POS_Y };
+        DrawLineEx(bossPos, e.pos, 4.5f, Fade(SKYBLUE, 0.12f));
+        DrawLineEx(bossPos, e.pos, 1.6f, Fade(SKYBLUE, 0.35f));
+
+        for (int i = 0; i < 3; ++i) {
+            float u = std::fmod(timeSec * 0.75f + i / 3.0f, 1.0f);
+            Vector2 dot = {
+                bossPos.x + (e.pos.x - bossPos.x) * u,
+                bossPos.y + (e.pos.y - bossPos.y) * u
+            };
+            DrawCircleV(dot, 2.8f, Fade(Color{ 140, 235, 255, 255 }, 0.85f));
+        }
+    }
+
+    bool hit = (e.hitFlashTimer > 0.0f);
+    Vector2 dir = e.facingDir;
+    float rotDeg = std::atan2(dir.y, dir.x) * RAD2DEG;
+
+    Color podCol = hit ? WHITE : Color{ 85, 65, 50, 255 };
+    Color bodyCol = hit ? WHITE : Color{ 225, 125, 35, 255 };
+    Color rimCol = hit ? SKYBLUE : GOLD;
+
+    // 兩側裝甲護翼
+    Vector2 lF = LocalToWorld(e.pos, dir, 10.0f, -18.0f);
+    Vector2 lB = LocalToWorld(e.pos, dir, -12.0f, -21.0f);
+    Vector2 lI = LocalToWorld(e.pos, dir, -4.0f, -10.0f);
+    Vector2 rF = LocalToWorld(e.pos, dir, 10.0f, 18.0f);
+    Vector2 rB = LocalToWorld(e.pos, dir, -12.0f, 21.0f);
+    Vector2 rI = LocalToWorld(e.pos, dir, -4.0f, 10.0f);
+    DrawTriSafe(lF, lB, lI, podCol);
+    DrawTriSafe(rF, rB, rI, podCol);
+    DrawLineEx(lF, lB, 2.0f, rimCol);
+    DrawLineEx(rF, rB, 2.0f, rimCol);
+
+    // 六角裝甲核心
+    DrawPoly(e.pos, 6, e.radius, rotDeg, bodyCol);
+    DrawPolyLinesEx(e.pos, 6, e.radius, rotDeg, 2.4f, rimCol);
+    DrawPoly(e.pos, 6, e.radius * 0.52f, rotDeg + 30.0f, hit ? WHITE : Color{ 45, 52, 70, 255 });
+    DrawCircleV(e.pos, 6.0f, (e.shieldHp > 0) ? SKYBLUE : ORANGE);
+
+    DrawShieldArc(e);
+
+    // 護盾血條
+    float barW = e.radius * 2.2f;
+    int bx = static_cast<int>(e.pos.x - barW * 0.5f);
+    int by = static_cast<int>(e.pos.y - e.radius - 20.0f);
+    DrawRectangle(bx, by, static_cast<int>(barW), 4, DARKGRAY);
+    if (e.shieldHp > 0) {
+        float sRatio = static_cast<float>(e.shieldHp) / static_cast<float>(e.maxShieldHp);
+        DrawRectangle(bx, by, static_cast<int>(barW * sRatio), 4, SKYBLUE);
+    }
+    else {
+        float rRatio = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
+        DrawRectangle(bx, by, static_cast<int>(barW * rRatio), 4, Fade(SKYBLUE, 0.45f));
+    }
+}
+
+static void DrawBossModel(const Enemy& e, float timeSec) {
+    bool phase2 = (e.bossPhase == 2);
+    bool hit = (e.hitFlashTimer > 0.0f);
+
+    Color auraCol = phase2 ? Color{ 255, 45, 70, 255 } : Color{ 165, 55, 225, 255 };
+    Color wingDark = hit ? Color{ 195, 195, 210, 255 } : (phase2 ? Color{ 58, 22, 34, 255 } : Color{ 34, 28, 58, 255 });
+    Color wingMid = hit ? WHITE : (phase2 ? Color{ 105, 32, 52, 255 } : Color{ 62, 42, 98, 255 });
+    Color rimCol = phase2 ? GOLD : MAGENTA;
+    Color accent = phase2 ? RED : SKYBLUE;
+
+    // 1. 軌道要塞外圍能量光暈
+    float pulse = 5.0f * std::sin(timeSec * (phase2 ? 7.0f : 3.2f));
+    DrawCircleGradient(e.pos, e.radius + 46.0f + pulse,
+        Fade(auraCol, phase2 ? 0.34f : 0.24f),
+        Fade(auraCol, 0.0f));
+
+    // 2. 左右對稱重甲要塞翼（純視覺框架，襯托中央主核心）
+    for (int side = -1; side <= 1; side += 2) {
+        float s = static_cast<float>(side);
+        Vector2 w1 = { e.pos.x + s * 58.0f,  e.pos.y - 38.0f };
+        Vector2 w2 = { e.pos.x + s * 158.0f, e.pos.y - 26.0f };
+        Vector2 w3 = { e.pos.x + s * 176.0f, e.pos.y + 8.0f };
+        Vector2 w4 = { e.pos.x + s * 124.0f, e.pos.y + 26.0f };
+        Vector2 w5 = { e.pos.x + s * 64.0f,  e.pos.y + 34.0f };
+
+        DrawTriSafe(w1, w2, w5, wingDark);
+        DrawTriSafe(w2, w3, w4, wingDark);
+        DrawTriSafe(w2, w4, w5, wingMid);
+
+        DrawLineEx(w1, w2, 2.5f, rimCol);
+        DrawLineEx(w2, w3, 2.5f, rimCol);
+        DrawLineEx(w3, w4, 2.0f, Fade(rimCol, 0.8f));
+        DrawLineEx(w4, w5, 2.0f, Fade(rimCol, 0.8f));
+
+        // 裝甲能量燈條與翼尖信標燈
+        Vector2 stripA = { e.pos.x + s * 86.0f,  e.pos.y - 10.0f };
+        Vector2 stripB = { e.pos.x + s * 142.0f, e.pos.y - 4.0f };
+        DrawLineEx(stripA, stripB, 4.0f, Fade(accent, 0.85f));
+
+        float blink = 0.55f + 0.45f * std::sin(timeSec * 6.0f + s);
+        DrawCircleV({ e.pos.x + s * 162.0f, e.pos.y + 4.0f }, 5.0f, Fade(accent, blink));
+        DrawCircleV({ e.pos.x + s * 162.0f, e.pos.y + 4.0f }, 2.2f, WHITE);
+    }
+
+    // 3. 中央八角要塞裝甲（可受擊本體）
+    Color outerColor = hit ? WHITE : (phase2 ? Color{ 165, 22, 52, 255 } : Color{ 88, 28, 118, 255 });
+    Color midColor = hit ? WHITE : (phase2 ? Color{ 98, 14, 34, 255 } : Color{ 48, 20, 78, 255 });
+
+    DrawPoly(e.pos, 8, e.radius, e.visualAngle, outerColor);
+    DrawPolyLinesEx(e.pos, 8, e.radius, e.visualAngle, 4.0f, rimCol);
+
+    // 外環 8 條裝甲輻條與砲口節點
+    for (int i = 0; i < 8; ++i) {
+        float a = (e.visualAngle + i * 45.0f) * DEG2RAD;
+        Vector2 pIn = { e.pos.x + std::cos(a) * (e.radius * 0.52f), e.pos.y + std::sin(a) * (e.radius * 0.52f) };
+        Vector2 pOut = { e.pos.x + std::cos(a) * (e.radius * 0.92f), e.pos.y + std::sin(a) * (e.radius * 0.92f) };
+        DrawLineEx(pIn, pOut, 2.5f, Fade(rimCol, 0.65f));
+        DrawCircleV(pOut, 3.5f, phase2 ? YELLOW : WHITE);
+    }
+
+    // 4. 中層反向旋轉六角裝甲環
+    DrawPoly(e.pos, 6, e.radius * 0.66f, -e.visualAngle * 1.45f, midColor);
+    DrawPolyLinesEx(e.pos, 6, e.radius * 0.66f, -e.visualAngle * 1.45f, 2.6f, Fade(WHITE, 0.8f));
+
+    // 5. 內層脈動反應爐核心
+    float coreR = e.radius * 0.34f + 2.5f * std::sin(timeSec * (phase2 ? 12.0f : 5.0f));
+    DrawCircleV(e.pos, coreR * 1.25f, Fade(phase2 ? RED : MAGENTA, 0.35f));
+    DrawCircleV(e.pos, coreR, phase2 ? Color{ 255, 55, 70, 255 } : Color{ 190, 75, 255, 255 });
+    DrawCircleV(e.pos, coreR * 0.52f, phase2 ? YELLOW : WHITE);
+    DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), coreR, WHITE);
+
+    // 6. 第二階段高壓電弧
+    if (phase2) {
+        for (int i = 0; i < 4; ++i) {
+            float baseA = timeSec * 3.8f + i * (PI * 0.5f);
+            float jitter = 0.25f * std::sin(timeSec * 27.0f + i * 2.1f);
+            Vector2 p0 = { e.pos.x + std::cos(baseA) * (coreR + 2.0f),
+                           e.pos.y + std::sin(baseA) * (coreR + 2.0f) };
+            Vector2 p1 = { e.pos.x + std::cos(baseA + jitter) * (e.radius * 0.62f),
+                           e.pos.y + std::sin(baseA + jitter) * (e.radius * 0.62f) };
+            Vector2 p2 = { e.pos.x + std::cos(baseA - jitter * 0.6f) * (e.radius * 0.96f),
+                           e.pos.y + std::sin(baseA - jitter * 0.6f) * (e.radius * 0.96f) };
+            DrawLineEx(p0, p1, 2.4f, GOLD);
+            DrawLineEx(p1, p2, 2.0f, WHITE);
+        }
+    }
+}
+
 void DrawEnemies(const std::vector<Enemy>& enemies) {
     bool bossAlive = (FindActiveBoss(enemies) != nullptr);
+    float timeSec = static_cast<float>(GetTime());
 
     for (const auto& e : enemies) {
         if (!e.active) continue;
 
         if (e.type == EnemyType::CHASER) {
-            Color color = (e.hitFlashTimer > 0.0f) ? WHITE : RED;
-            DrawCircleV(e.pos, e.radius, color);
-            DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), e.radius, MAROON);
+            DrawChaserModel(e, timeSec);
         }
         else if (e.type == EnemyType::SNIPER) {
-            if (e.isCharging) {
-                Vector2 laserEnd = {
-                    e.pos.x + e.facingDir.x * 1400.0f,
-                    e.pos.y + e.facingDir.y * 1400.0f
-                };
-                Color laserColor = e.aimLocked ? Fade(RED, 0.9f) : Fade(YELLOW, 0.45f);
-                float laserWidth = e.aimLocked ? 3.2f : 1.8f;
-                DrawLineEx(e.pos, laserEnd, laserWidth, laserColor);
-            }
-
-            Color color = (e.hitFlashTimer > 0.0f) ? WHITE : PURPLE;
-            DrawPoly(e.pos, 4, e.radius + 3.0f, 0.0f, color);
-            DrawPolyLinesEx(e.pos, 4, e.radius + 3.0f, 0.0f, 2.0f, VIOLET);
+            DrawSniperModel(e, timeSec);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            if (bossAlive) {
-                DrawLineEx({ BOSS_POS_X, BOSS_POS_Y }, e.pos, 2.0f, Fade(SKYBLUE, 0.22f));
-            }
-
-            Color color = (e.hitFlashTimer > 0.0f) ? WHITE : ORANGE;
-            DrawPoly(e.pos, 6, e.radius, 0.0f, color);
-            DrawPolyLinesEx(e.pos, 6, e.radius, 0.0f, 2.0f, GOLD);
-            DrawShieldArc(e);
-
-            float barW = e.radius * 2.2f;
-            int bx = static_cast<int>(e.pos.x - barW * 0.5f);
-            int by = static_cast<int>(e.pos.y - e.radius - 19.0f);
-            DrawRectangle(bx, by, static_cast<int>(barW), 4, DARKGRAY);
-            if (e.shieldHp > 0) {
-                float sRatio = static_cast<float>(e.shieldHp) / static_cast<float>(e.maxShieldHp);
-                DrawRectangle(bx, by, static_cast<int>(barW * sRatio), 4, SKYBLUE);
-            }
-            else {
-                float rRatio = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
-                DrawRectangle(bx, by, static_cast<int>(barW * rRatio), 4, Fade(SKYBLUE, 0.45f));
-            }
+            DrawGuardModel(e, bossAlive, timeSec);
         }
         else if (e.type == EnemyType::BOSS) {
-            bool phase2 = (e.bossPhase == 2);
-            Color outerColor = (e.hitFlashTimer > 0.0f) ? WHITE : (phase2 ? Color{ 195, 25, 60, 255 } : Color{ 115, 30, 125, 255 });
-            Color midColor = phase2 ? Color{ 120, 15, 35, 255 } : Color{ 70, 20, 95, 255 };
-            Color rimColor = phase2 ? GOLD : MAGENTA;
-
-            DrawPoly(e.pos, 8, e.radius, e.visualAngle, outerColor);
-            DrawPolyLinesEx(e.pos, 8, e.radius, e.visualAngle, 4.0f, rimColor);
-
-            DrawPoly(e.pos, 6, e.radius * 0.68f, -e.visualAngle * 1.4f, midColor);
-            DrawPolyLinesEx(e.pos, 6, e.radius * 0.68f, -e.visualAngle * 1.4f, 2.5f, Fade(WHITE, 0.7f));
-
-            DrawCircleV(e.pos, e.radius * 0.34f, phase2 ? RED : VIOLET);
-            DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), e.radius * 0.34f, WHITE);
+            DrawBossModel(e, timeSec);
         }
 
         if (e.type != EnemyType::BOSS && e.hp < e.maxHp) {
