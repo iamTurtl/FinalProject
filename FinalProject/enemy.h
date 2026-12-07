@@ -23,6 +23,11 @@ struct Enemy {
 
     float shootTimer;
     float hitFlashTimer;
+
+    // Shielded Guard 專用護盾狀態
+    int shieldHp;
+    int maxShieldHp;
+    float shieldRegenTimer;
     float shieldFlashTimer;
 
     // Sniper 瞄準狀態
@@ -30,10 +35,11 @@ struct Enemy {
     bool aimLocked;
 
     // Boss 專用狀態
-    int bossPattern;       // 0: 散彈, 1: 環形, 2: 螺旋
+    int bossPhase;         // 1: 第一階段, 2: 半血第二階段
+    int bossPattern;       // 0: 巨型散彈, 1: 環形彈幕, 2: 旋轉螺旋
     float patternTimer;
     float patternAngle;
-    float moveDirX;
+    float visualAngle;
 
     bool active;
 };
@@ -44,7 +50,8 @@ void SpawnShieldedGuard(std::vector<Enemy>& enemies, Vector2 pos);
 void SpawnBoss(std::vector<Enemy>& enemies);
 void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type);
 
-bool IsBlockedByShield(const Enemy& enemy, Vector2 bulletPos);
+bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
+Enemy* FindActiveBoss(std::vector<Enemy>& enemies);
 const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies);
 
 void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,

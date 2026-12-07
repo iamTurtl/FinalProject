@@ -4,12 +4,12 @@
 #include <cmath>
 
 void InitPlayer(Player& player) {
-    player.pos = { SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.7f };
+    player.pos = { SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.78f };
     player.aimDir = { 0.0f, -1.0f };
     player.radius = PLAYER_RADIUS;
     player.hp = PLAYER_MAX_HP;
     player.maxHp = PLAYER_MAX_HP;
-    player.shield = 30;  // 預設給一點護盾，方便直接測試護盾抵傷
+    player.shield = 30;
     player.maxShield = PLAYER_MAX_SHIELD;
 
     player.fireTimer = 0.0f;
@@ -32,7 +32,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt) {
         player.aimDir = { toMouse.x / aimLen, toMouse.y / aimLen };
     }
 
-    // 2. 讀取 WASD 移動輸入並正規化（避免斜走變快）
+    // 2. 讀取 WASD 移動輸入並正規化
     Vector2 moveInput = { 0.0f, 0.0f };
     if (IsKeyDown(KEY_W)) moveInput.y -= 1.0f;
     if (IsKeyDown(KEY_S)) moveInput.y += 1.0f;
@@ -80,14 +80,14 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt) {
     if (player.pos.y < player.radius) player.pos.y = player.radius;
     if (player.pos.y > SCREEN_HEIGHT - player.radius) player.pos.y = SCREEN_HEIGHT - player.radius;
 
-    // 6. 滑鼠左鍵射擊
+    // 6. 滑鼠左鍵射擊（長條形能量彈）
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && player.fireTimer <= 0.0f) {
         Vector2 muzzle = {
-            player.pos.x + player.aimDir.x * (player.radius + 6.0f),
-            player.pos.y + player.aimDir.y * (player.radius + 6.0f)
+            player.pos.x + player.aimDir.x * (player.radius + 10.0f),
+            player.pos.y + player.aimDir.y * (player.radius + 10.0f)
         };
         SpawnBullet(bullets, muzzle, player.aimDir,
-            PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS,
+            PLAYER_BULLET_SPEED, PLAYER_BULLET_RADIUS, PLAYER_BULLET_LENGTH,
             PLAYER_BULLET_DAMAGE, true, SKYBLUE);
         player.fireTimer = PLAYER_FIRE_COOLDOWN;
     }
@@ -104,12 +104,10 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt) {
 }
 
 void DrawPlayer(const Player& player) {
-    // 畫殘影
     for (const auto& g : player.ghosts) {
         DrawCircleV(g.pos, player.radius, Fade(SKYBLUE, g.alpha));
     }
 
-    // 決定玩家本體顏色（衝刺為亮藍、受擊無敵閃爍）
     Color bodyColor = BLUE;
     if (player.isDashing) {
         bodyColor = Fade(SKYBLUE, 0.75f);
@@ -118,14 +116,12 @@ void DrawPlayer(const Player& player) {
         bodyColor = WHITE;
     }
 
-    // 畫瞄準槍管
     Vector2 gunEnd = {
         player.pos.x + player.aimDir.x * (player.radius + 10.0f),
         player.pos.y + player.aimDir.y * (player.radius + 10.0f)
     };
     DrawLineEx(player.pos, gunEnd, 5.0f, LIGHTGRAY);
 
-    // 畫本體與護盾外圈
     DrawCircleV(player.pos, player.radius, bodyColor);
     DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius, WHITE);
 

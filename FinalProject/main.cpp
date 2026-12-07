@@ -5,97 +5,89 @@
 #include "enemy.h"
 #include <vector>
 
-struct WaveManager {
-    int currentWave;
-    int remainingChasers;
-    int remainingSnipers;
-    int remainingGuards;
-    bool bossSpawned;
-    float spawnTimer;
-    float waveBannerTimer;
+struct ArenaManager {
+    float summonTimer;
+    bool phase2Announced;
+    float bannerTimer;
+    const char* bannerText;
+    Color bannerColor;
 };
 
-static void StartWave(WaveManager& wm, int wave) {
-    wm.currentWave = wave;
-    wm.remainingChasers = 0;
-    wm.remainingSnipers = 0;
-    wm.remainingGuards = 0;
-    wm.bossSpawned = false;
-    wm.spawnTimer = 1.0f;
-    wm.waveBannerTimer = 2.0f;
-
-    if (wave == 1) {
-        wm.remainingChasers = 8;
-    }
-    else if (wave == 2) {
-        wm.remainingChasers = 6;
-        wm.remainingSnipers = 4;
-    }
-    else if (wave == 3) {
-        wm.remainingChasers = 6;
-        wm.remainingSnipers = 4;
-        wm.remainingGuards = 4;
-    }
-    else if (wave == 4) {
-        // Boss 波次
-        wm.waveBannerTimer = 2.4f;
-    }
-}
-
 static void ResetGame(Player& player, std::vector<Bullet>& bullets,
-    std::vector<Enemy>& enemies, WaveManager& wm, int& score) {
+    std::vector<Enemy>& enemies, ArenaManager& arena, int& score) {
     InitPlayer(player);
     bullets.clear();
     enemies.clear();
     score = 0;
-    StartWave(wm, 1);
+
+    // 開場直接生成頂部巨型 Boss
+    SpawnBoss(enemies);
+
+    arena.summonTimer = 2.8f;
+    arena.phase2Announced = false;
+    arena.bannerTimer = 2.2f;
+    arena.bannerText = "BOSS BATTLE - PHASE 1";
+    arena.bannerColor = SKYBLUE;
 }
 
-static int CountActiveEnemies(const std::vector<Enemy>& enemies) {
+static int CountActiveMinions(const std::vector<Enemy>& enemies) {
     int count = 0;
     for (const auto& e : enemies) {
-        if (e.active) ++count;
+        if (e.active && e.type != EnemyType::BOSS) ++count;
     }
     return count;
 }
 
-static void UpdateWaveSpawning(WaveManager& wm, std::vector<Enemy>& enemies, GameState& state, float dt) {
-    if (wm.waveBannerTimer > 0.0f) {
-        wm.waveBannerTimer -= dt;
+static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies, GameState& state, float dt) {
+    if (arena.bannerTimer > 0.0f) {
+        arena.bannerTimer -= dt;
     }
 
-    if (wm.currentWave < 4) {
-        int totalRemaining = wm.remainingChasers + wm.remainingSnipers + wm.remainingGuards;
-        if (totalRemaining > 0 && wm.waveBannerTimer <= 1.0f) {
-            wm.spawnTimer -= dt;
-            if (wm.spawnTimer <= 0.0f) {
-                std::vector<EnemyType> pool;
-                if (wm.remainingChasers > 0) pool.push_back(EnemyType::CHASER);
-                if (wm.remainingSnipers > 0) pool.push_back(EnemyType::SNIPER);
-                if (wm.remainingGuards > 0) pool.push_back(EnemyType::SHIELDED_GUARD);
+    const Enemy* boss = FindActiveBoss(enemies);
+    if (boss == nullptr) {
+        state = GameState::WIN;
+        return;
+    }
 
-                EnemyType chosen = pool[GetRandomValue(0, static_cast<int>(pool.size()) - 1)];
-                SpawnEnemyAtEdge(enemies, chosen);
+    // 偵測半血進入第二階段
+    float hpRatio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
+    if (boss->bossPhase == 2 && !arena.phase2Announced) {
+        arena.phase2Announced = true;
+        arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
+        arena.bannerColor = RED;
+        arena.bannerTimer = 2.5f;
+        arena.summonTimer = 1.5f;
+    }
 
-                if (chosen == EnemyType::CHASER) wm.remainingChasers--;
-                else if (chosen == EnemyType::SNIPER) wm.remainingSnipers--;
-                else if (chosen == EnemyType::SHIELDED_GUARD) wm.remainingGuards--;
-
-                wm.spawnTimer = (wm.currentWave == 1) ? 1.15f : 0.95f;
+    // 根據 Boss 血量階段週期性召喚小怪（場上小怪上限 5 隻）
+    arena.summonTimer -= dt;
+    if (arena.summonTimer <= 0.0f) {
+        if (CountActiveMinions(enemies) < 5) {
+            if (hpRatio > 0.75f) {
+                // 100%~75%：Chaser 與少量 Sniper
+                int roll = GetRandomValue(0, 99);
+                SpawnEnemyAtEdge(enemies, (roll < 70) ? EnemyType::CHASER : EnemyType::SNIPER);
+                arena.summonTimer = 3.2f;
+            }
+            else if (hpRatio > 0.50f) {
+                // 75%~50%：三種小怪全部加入
+                int roll = GetRandomValue(0, 99);
+                if (roll < 40) SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
+                else if (roll < 70) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
+                else SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
+                arena.summonTimer = 2.8f;
+            }
+            else {
+                // 50%~0%（第二階段）：更頻繁召喚，偏重狙擊與盾牌怪
+                int roll = GetRandomValue(0, 99);
+                if (roll < 30) SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
+                else if (roll < 65) SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
+                else SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
+                arena.summonTimer = 2.3f;
             }
         }
-        else if (totalRemaining == 0 && CountActiveEnemies(enemies) == 0) {
-            StartWave(wm, wm.currentWave + 1);
-        }
-    }
-    else {
-        // 第 4 波：Boss 戰
-        if (!wm.bossSpawned && wm.waveBannerTimer <= 1.0f) {
-            SpawnBoss(enemies);
-            wm.bossSpawned = true;
-        }
-        else if (wm.bossSpawned && FindActiveBoss(enemies) == nullptr) {
-            state = GameState::WIN;
+        else {
+            arena.summonTimer = 1.2f;
         }
     }
 }
@@ -111,7 +103,7 @@ static void DrawBackgroundGrid() {
     }
 }
 
-static void DrawHUD(const Player& player, const WaveManager& wm, const std::vector<Enemy>& enemies, int score) {
+static void DrawHUD(const Player& player, const ArenaManager& arena, const std::vector<Enemy>& enemies, int score) {
     // 血條
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
@@ -135,46 +127,43 @@ static void DrawHUD(const Player& player, const WaveManager& wm, const std::vect
     DrawRectangleLines(20, 72, 220, 14, WHITE);
     DrawText((dashReady >= 1.0f) ? "DASH READY [SPACE]" : "DASH RECHARGING...", 28, 73, 12, BLACK);
 
-    // 分數與波次
+    // 分數
     DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 230, 20, 24, WHITE);
-    const char* waveLabel = (wm.currentWave == 4)
-        ? "WAVE: BOSS"
-        : TextFormat("WAVE: %d / 4", wm.currentWave);
-    DrawText(waveLabel, SCREEN_WIDTH - 230, 50, 20, (wm.currentWave == 4) ? RED : YELLOW);
 
-    // Boss 頂部血條
+    // Boss 頂部大血條（含 50% 階段分隔線）
     const Enemy* boss = FindActiveBoss(enemies);
     if (boss != nullptr) {
-        int barW = 480;
+        int barW = 540;
         int barH = 22;
         int bx = (SCREEN_WIDTH - barW) / 2;
-        int by = 18;
+        int by = 14;
         float ratio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
-        bool enraged = (boss->hp <= boss->maxHp / 2);
+        bool phase2 = (boss->bossPhase == 2);
 
         DrawRectangle(bx, by, barW, barH, DARKGRAY);
-        DrawRectangle(bx, by, static_cast<int>(barW * ratio), barH, enraged ? RED : MAGENTA);
+        DrawRectangle(bx, by, static_cast<int>(barW * ratio), barH, phase2 ? RED : MAGENTA);
+        // 50% 轉階段刻度線
+        DrawLine(bx + barW / 2, by, bx + barW / 2, by + barH, YELLOW);
         DrawRectangleLines(bx, by, barW, barH, WHITE);
-        DrawText(enraged ? "BOSS [ENRAGED]" : "APEX WARDEN", bx + 12, by + 4, 15, WHITE);
+
+        const char* bossLabel = TextFormat(phase2 ? "APEX CORE [PHASE 2]  %d / %d" : "APEX CORE [PHASE 1]  %d / %d",
+            boss->hp, boss->maxHp);
+        DrawText(bossLabel, bx + 12, by + 4, 15, WHITE);
     }
 
-    // 波次切換橫幅
-    if (wm.waveBannerTimer > 0.0f) {
-        const char* banner = (wm.currentWave == 4)
-            ? "WARNING: BOSS APPROACHING!"
-            : TextFormat("WAVE %d", wm.currentWave);
-        int fontSize = (wm.currentWave == 4) ? 40 : 48;
-        int textW = MeasureText(banner, fontSize);
-        Color bannerColor = (wm.currentWave == 4) ? RED : YELLOW;
-        DrawText(banner, (SCREEN_WIDTH - textW) / 2, 230, fontSize, Fade(bannerColor, 0.9f));
+    // 階段切換橫幅
+    if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
+        int fontSize = 38;
+        int textW = MeasureText(arena.bannerText, fontSize);
+        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 260, fontSize, Fade(arena.bannerColor, 0.92f));
     }
 
-    // 右下角提示（測試用跳關鍵）
-    DrawText("[F5] Jump to Boss", SCREEN_WIDTH - 170, SCREEN_HEIGHT - 26, 15, GRAY);
+    // 測試用快捷鍵提示
+    DrawText("[F5] Boss 50% HP (Phase 2)  |  [F6] Spawn Shielded Guard", SCREEN_WIDTH - 460, SCREEN_HEIGHT - 26, 15, GRAY);
 }
 
 int main() {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Phase 2");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Bullet Hell - Phase 2 Revised");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
 
@@ -182,10 +171,10 @@ int main() {
     Player player;
     std::vector<Bullet> bullets;
     std::vector<Enemy> enemies;
-    WaveManager wm{};
+    ArenaManager arena{};
     int score = 0;
 
-    ResetGame(player, bullets, enemies, wm, score);
+    ResetGame(player, bullets, enemies, arena, score);
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -193,7 +182,7 @@ int main() {
         // --- UPDATE ---
         if (state == GameState::MENU) {
             if (IsKeyPressed(KEY_ENTER)) {
-                ResetGame(player, bullets, enemies, wm, score);
+                ResetGame(player, bullets, enemies, arena, score);
                 state = GameState::PLAYING;
             }
         }
@@ -202,29 +191,37 @@ int main() {
                 state = GameState::PAUSED;
             }
             else {
-                // 測試／Demo 快捷鍵：F5 直接跳到 Boss 戰
+                // 測試快捷鍵：F5 直接把 Boss 切到半血進 Phase 2；F6 立刻生一隻盾牌怪測試破盾
                 if (IsKeyPressed(KEY_F5)) {
-                    enemies.clear();
-                    bullets.clear();
-                    StartWave(wm, 4);
+                    Enemy* boss = FindActiveBoss(enemies);
+                    if (boss != nullptr && boss->hp > boss->maxHp / 2) {
+                        boss->hp = boss->maxHp / 2;
+                    }
+                }
+                if (IsKeyPressed(KEY_F6)) {
+                    SpawnEnemyAtEdge(enemies, EnemyType::SHIELDED_GUARD);
                 }
 
                 UpdatePlayer(player, bullets, dt);
                 UpdateBullets(bullets, dt);
                 UpdateEnemies(enemies, player.pos, bullets, dt);
-                UpdateWaveSpawning(wm, enemies, state, dt);
+                UpdateArena(arena, enemies, state, dt);
 
-                // 碰撞判定：玩家子彈 vs 敵人（含盾牌格擋）
+                // 碰撞判定：玩家子彈 vs 敵人（先判盾牌再判本體）
                 for (auto& b : bullets) {
                     if (!b.active || !b.fromPlayer) continue;
                     for (auto& e : enemies) {
                         if (!e.active) continue;
-                        if (CheckCollisionCircles(b.pos, b.radius, e.pos, e.radius + 4.0f)) {
-                            if (IsBlockedByShield(e, b.pos)) {
+
+                        if (e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+                            if (CheckCollisionCircles(b.pos, b.radius, e.pos, e.radius + 11.0f) &&
+                                TryBlockWithShield(e, b.pos, b.damage)) {
                                 b.active = false;
-                                e.shieldFlashTimer = 0.12f;
                                 break;
                             }
+                        }
+
+                        if (CheckCollisionCircles(b.pos, b.radius, e.pos, e.radius)) {
                             b.active = false;
                             e.hp -= b.damage;
                             e.hitFlashTimer = 0.08f;
@@ -264,13 +261,13 @@ int main() {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
-                ResetGame(player, bullets, enemies, wm, score);
+                ResetGame(player, bullets, enemies, arena, score);
                 state = GameState::PLAYING;
             }
         }
         else if (state == GameState::GAME_OVER || state == GameState::WIN) {
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R)) {
-                ResetGame(player, bullets, enemies, wm, score);
+                ResetGame(player, bullets, enemies, arena, score);
                 state = GameState::PLAYING;
             }
         }
@@ -280,16 +277,16 @@ int main() {
         DrawBackgroundGrid();
 
         if (state == GameState::MENU) {
-            DrawText("BULLET HELL - PHASE 2", 400, 220, 42, SKYBLUE);
+            DrawText("BULLET HELL - BOSS ARENA", 375, 220, 42, SKYBLUE);
             DrawText("WASD: Move  |  Mouse: Aim & Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 245, 305, 20, LIGHTGRAY);
-            DrawText("Clear 3 Waves and Defeat the Top-Screen Boss!", 400, 345, 22, ORANGE);
+            DrawText("Destroy the Top-Screen Boss Core through 2 Phases!", 380, 345, 22, ORANGE);
             DrawText("Press [ENTER] to Start", 495, 415, 28, YELLOW);
         }
         else {
             DrawEnemies(enemies);
             DrawBullets(bullets);
             DrawPlayer(player);
-            DrawHUD(player, wm, enemies, score);
+            DrawHUD(player, arena, enemies, score);
 
             Vector2 m = GetMousePosition();
             DrawCircleLines(static_cast<int>(m.x), static_cast<int>(m.y), 8.0f, YELLOW);

@@ -4,7 +4,7 @@
 #include <cmath>
 
 void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
-    float speed, float radius, int damage, bool fromPlayer, Color color) {
+    float speed, float radius, float length, int damage, bool fromPlayer, Color color) {
     float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     if (len < 0.0001f) return;
 
@@ -12,6 +12,7 @@ void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
     b.pos = pos;
     b.vel = { (dir.x / len) * speed, (dir.y / len) * speed };
     b.radius = radius;
+    b.length = length;
     b.damage = damage;
     b.fromPlayer = fromPlayer;
     b.active = true;
@@ -20,7 +21,7 @@ void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
 }
 
 void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
-    const float margin = 50.0f;
+    const float margin = 60.0f;
     for (auto& b : bullets) {
         if (!b.active) continue;
         b.pos.x += b.vel.x * dt;
@@ -42,6 +43,25 @@ void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
 void DrawBullets(const std::vector<Bullet>& bullets) {
     for (const auto& b : bullets) {
         if (!b.active) continue;
-        DrawCircleV(b.pos, b.radius, b.color);
+
+        float speedLen = std::sqrt(b.vel.x * b.vel.x + b.vel.y * b.vel.y);
+        if (b.length > 0.1f && speedLen > 0.0001f) {
+            Vector2 dir = { b.vel.x / speedLen, b.vel.y / speedLen };
+            float halfLen = b.length * 0.5f;
+            Vector2 tail = { b.pos.x - dir.x * halfLen, b.pos.y - dir.y * halfLen };
+            Vector2 head = { b.pos.x + dir.x * halfLen, b.pos.y + dir.y * halfLen };
+
+            // 外層長條膠囊
+            DrawLineEx(tail, head, b.radius * 2.0f, b.color);
+            DrawCircleV(tail, b.radius, b.color);
+            DrawCircleV(head, b.radius, b.color);
+
+            // 內層高亮核心線
+            DrawLineEx(tail, head, b.radius * 0.85f, WHITE);
+        }
+        else {
+            DrawCircleV(b.pos, b.radius, b.color);
+            DrawCircleV(b.pos, b.radius * 0.45f, WHITE);
+        }
     }
 }
