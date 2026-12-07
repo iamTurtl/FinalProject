@@ -25,6 +25,10 @@ void InitUltimate(UltimateSystem& ult) {
     ult.swapCooldownTimer = 0.0f;
     ult.castCooldownTimer = 0.0f;
 
+    ult.wheelOpen = false;
+    ult.wheelCenter = { SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.5f };
+    ult.wheelHoverIndex = -1;
+
     ult.chronoTimer = 0.0f;
     ult.novaActive = false;
     ult.novaOrigin = { 0.0f, 0.0f };
@@ -49,12 +53,64 @@ void RefillUltimateForTest(UltimateSystem& ult) {
     ult.castCooldownTimer = 0.0f;
 }
 
-float GetUltimateEnemyTimeScale(const UltimateSystem& ult) {
+float GetUltimateTimeScale(const UltimateSystem& ult) {
     return (ult.chronoTimer > 0.0f) ? ULT_CHRONO_TIME_SCALE : 1.0f;
 }
 
 bool IsUltimateChannelingLaser(const UltimateSystem& ult) {
     return ult.laserTimer > 0.0f;
+}
+
+bool IsUltimateWheelOpen(const UltimateSystem& ult) {
+    return ult.wheelOpen;
+}
+
+void UpdateUltimateWheelInput(UltimateSystem& ult) {
+    bool channeling = (ult.laserTimer > 0.0f);
+    bool shiftPressed = IsKeyPressed(KEY_LEFT_SHIFT) || IsKeyPressed(KEY_RIGHT_SHIFT);
+    bool shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+
+    if (!ult.wheelOpen) {
+        if (!channeling && shiftPressed) {
+            ult.wheelOpen = true;
+            Vector2 m = GetMousePosition();
+            if (m.x < 175.0f) m.x = 175.0f;
+            if (m.x > SCREEN_WIDTH - 175.0f) m.x = SCREEN_WIDTH - 175.0f;
+            if (m.y < 145.0f) m.y = 145.0f;
+            if (m.y > SCREEN_HEIGHT - 145.0f) m.y = SCREEN_HEIGHT - 145.0f;
+            ult.wheelCenter = m;
+            ult.wheelHoverIndex = -1;
+        }
+        return;
+    }
+
+    // 輪盤開啟中：計算滑鼠相對輪盤中心的方向
+    Vector2 m = GetMousePosition();
+    float dx = m.x - ult.wheelCenter.x;
+    float dy = m.y - ult.wheelCenter.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+
+    if (dist < 22.0f) {
+        ult.wheelHoverIndex = -1; // 中心取消區
+    }
+    else if (std::fabs(dy) >= std::fabs(dx)) {
+        ult.wheelHoverIndex = (dy < 0.0f) ? 0 : 2; // 上: CHRONO, 下: RESTORE
+    }
+    else {
+        ult.wheelHoverIndex = (dx >= 0.0f) ? 1 : 3; // 右: NOVA, 左: LASER
+    }
+
+    // 放開 Shift 確認切換
+    if (!shiftDown) {
+        if (ult.wheelHoverIndex != -1 && ult.swapCooldownTimer <= 0.0f) {
+            if (static_cast<int>(ult.selected) != ult.wheelHoverIndex) {
+                ult.selected = static_cast<UltType>(ult.wheelHoverIndex);
+                ult.swapCooldownTimer = ULT_SWAP_COOLDOWN;
+            }
+        }
+        ult.wheelOpen = false;
+        ult.wheelHoverIndex = -1;
+    }
 }
 
 static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
@@ -75,7 +131,6 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
         ult.novaRadius = 20.0f;
         ult.novaFlashTimer = 0.35f;
 
-        // 內圈衝擊波傷害：重創敵人、震碎護衛護盾、震退 Chaser
         for (auto& e : enemies) {
             if (!e.active) continue;
             float dx = e.pos.x - ult.novaOrigin.x;
@@ -87,9 +142,7 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
                     e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
                     e.shieldFlashTimer = 0.2f;
                 }
-                if (e.type == EnemyType::CHASER) {
-                    ApplyChaserKnockback(e, ult.novaOrigin);
-                }
+                ApplyEnemyKnockback(e, ult.novaOrigin, CHASER_KNOCKBACK_SPEED, CHASER_KNOCKBACK_DURATION);
 
                 e.hp -= ULT_NOVA_DAMAGE;
                 e.hitFlashTimer = 0.14f;
@@ -105,7 +158,7 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
     }
     else if (ult.selected == UltType::AEGIS_RESTORE) {
         player.hp = player.maxHp;
-        player.shield = player.maxShield;
+        player.shieldLayers = player.maxShieldLayers;
         if (player.ultInvulnTimer < ULT_RESTORE_INVULN) {
             player.ultInvulnTimer = ULT_RESTORE_INVULN;
         }
@@ -120,17 +173,20 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
 
 void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
-    int& score, float dt) {
-    // 1. 冷卻與被動回能
-    if (ult.swapCooldownTimer > 0.0f) ult.swapCooldownTimer -= dt;
-    if (ult.castCooldownTimer > 0.0f) ult.castCooldownTimer -= dt;
-    if (ult.chronoTimer <= 0.0f && ult.laserTimer <= 0.0f) {
-        AddUltimateEnergy(ult, ULT_PASSIVE_REGEN * dt);
+    int& score, float activeDt, float cdDt, bool allowCast) {
+    // 1. 技能冷卻倒數（吃 cdDt，大招 1 期間同步變慢）
+    if (ult.swapCooldownTimer > 0.0f) ult.swapCooldownTimer -= cdDt;
+    if (ult.castCooldownTimer > 0.0f) ult.castCooldownTimer -= cdDt;
+    if (ult.swapCooldownTimer < 0.0f) ult.swapCooldownTimer = 0.0f;
+    if (ult.castCooldownTimer < 0.0f) ult.castCooldownTimer = 0.0f;
+
+    if (activeDt > 0.0f && ult.chronoTimer <= 0.0f && ult.laserTimer <= 0.0f) {
+        AddUltimateEnergy(ult, ULT_PASSIVE_REGEN * activeDt);
     }
 
-    // 2. 數字鍵 1–4 切換大招（觸發短切換 CD）
+    // 2. 數字鍵 1–4 直接切換大招（輪盤未開啟時）
     bool channeling = (ult.laserTimer > 0.0f);
-    if (!channeling && ult.swapCooldownTimer <= 0.0f) {
+    if (!channeling && !ult.wheelOpen && ult.swapCooldownTimer <= 0.0f) {
         int requested = -1;
         if (IsKeyPressed(KEY_ONE)) requested = 0;
         else if (IsKeyPressed(KEY_TWO)) requested = 1;
@@ -143,26 +199,28 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
         }
     }
 
-    // 3. 滑鼠右鍵或 E 施放大招（需能量滿且施放 CD 就緒）
+    // 3. 滑鼠右鍵或 E 施放大招
     bool wantCast = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_E);
-    if (wantCast && !channeling && ult.energy >= ult.maxEnergy && ult.castCooldownTimer <= 0.0f) {
+    if (allowCast && wantCast && !channeling && !ult.wheelOpen &&
+        ult.energy >= ult.maxEnergy && ult.castCooldownTimer <= 0.0f) {
         CastSelectedUltimate(ult, player, enemies, pickups, score);
     }
 
-    // 4. 更新各招式進行中效果
+    if (activeDt <= 0.0f) return;
+
+    // 4. 更新進行中大招效果
     if (ult.chronoTimer > 0.0f) {
-        ult.chronoTimer -= dt;
+        ult.chronoTimer -= activeDt;
         if (ult.chronoTimer < 0.0f) ult.chronoTimer = 0.0f;
     }
 
     if (ult.novaFlashTimer > 0.0f) {
-        ult.novaFlashTimer -= dt;
+        ult.novaFlashTimer -= activeDt;
     }
 
     if (ult.novaActive) {
-        ult.novaRadius += ULT_NOVA_EXPAND_SPEED * dt;
+        ult.novaRadius += ULT_NOVA_EXPAND_SPEED * activeDt;
 
-        // 衝擊波掃過之處清除所有敵方子彈
         for (auto& b : bullets) {
             if (!b.active || b.fromPlayer) continue;
             float dx = b.pos.x - ult.novaOrigin.x;
@@ -178,13 +236,13 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
     }
 
     if (ult.restoreVisualTimer > 0.0f) {
-        ult.restoreVisualTimer -= dt;
+        ult.restoreVisualTimer -= activeDt;
         ult.restoreOrigin = player.pos;
     }
 
     if (ult.laserTimer > 0.0f) {
-        ult.laserTimer -= dt;
-        ult.laserTickTimer -= dt;
+        ult.laserTimer -= activeDt;
+        ult.laserTickTimer -= activeDt;
 
         if (ult.laserTickTimer <= 0.0f) {
             ult.laserTickTimer = ULT_LASER_TICK;
@@ -198,7 +256,6 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
                 start.y + player.aimDir.y * ULT_LASER_LENGTH
             };
 
-            // 雷射無視盾牌、直接穿透路徑上所有敵人
             for (auto& e : enemies) {
                 if (!e.active) continue;
                 float dist = PointToSegmentDist(e.pos, start, end);
@@ -229,13 +286,12 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
 
 void DrawUltimateBackdrop(const UltimateSystem& ult) {
     if (ult.chronoTimer > 0.0f) {
-        DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(Color{ 40, 150, 255, 255 }, 0.14f));
-        DrawRectangleLinesEx({ 4, 4, SCREEN_WIDTH - 8.0f, SCREEN_HEIGHT - 8.0f }, 5.0f, Fade(SKYBLUE, 0.7f));
+        DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(Color{ 40, 150, 255, 255 }, 0.15f));
+        DrawRectangleLinesEx({ 4, 4, SCREEN_WIDTH - 8.0f, SCREEN_HEIGHT - 8.0f }, 5.0f, Fade(SKYBLUE, 0.75f));
     }
 }
 
 void DrawUltimateEffects(const UltimateSystem& ult, const Player& player) {
-    // 1. Nova Pulse 內圈閃光與外擴清彈環
     if (ult.novaFlashTimer > 0.0f) {
         float alpha = (ult.novaFlashTimer / 0.35f) * 0.25f;
         DrawCircleV(ult.novaOrigin, ULT_NOVA_BLAST_RADIUS, Fade(ORANGE, alpha));
@@ -247,7 +303,6 @@ void DrawUltimateEffects(const UltimateSystem& ult, const Player& player) {
             ult.novaRadius - 5.0f, WHITE);
     }
 
-    // 2. Aegis Restore 回復光環
     if (ult.restoreVisualTimer > 0.0f) {
         float progress = 1.0f - (ult.restoreVisualTimer / 0.8f);
         float ringR = player.radius + progress * 110.0f;
@@ -259,7 +314,6 @@ void DrawUltimateEffects(const UltimateSystem& ult, const Player& player) {
             ringR * 0.75f, Fade(SKYBLUE, alpha));
     }
 
-    // 3. Hyper Laser 穿透光束
     if (ult.laserTimer > 0.0f) {
         Vector2 start = {
             player.pos.x + player.aimDir.x * (player.radius + 10.0f),
@@ -291,7 +345,6 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
     const int startX = (SCREEN_WIDTH - totalW) / 2;
     const int slotY = SCREEN_HEIGHT - 54;
 
-    // 能量條（在大招欄位正上方）
     const int barH = 14;
     const int barY = slotY - 22;
     float eRatio = ult.energy / ult.maxEnergy;
@@ -308,15 +361,14 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
             static_cast<int>(ult.energy), ult.castCooldownTimer);
     }
     else if (ready) {
-        statusText = "ULTIMATE READY!  [Right-Click / E] to Cast";
+        statusText = "ULTIMATE READY!  [RMB / E] Cast  |  [Hold SHIFT] Wheel";
     }
     else {
-        statusText = TextFormat("ULTIMATE ENERGY: %d / 100", static_cast<int>(ult.energy));
+        statusText = TextFormat("ULTIMATE ENERGY: %d / 100  |  [Hold SHIFT] Wheel", static_cast<int>(ult.energy));
     }
     int stW = MeasureText(statusText, 12);
     DrawText(statusText, startX + (totalW - stW) / 2, barY + 1, 12, ready ? BLACK : WHITE);
 
-    // 4 個大招槽位
     for (int i = 0; i < 4; ++i) {
         int sx = startX + i * (slotW + gap);
         bool isSelected = (static_cast<int>(ult.selected) == i);
@@ -331,7 +383,6 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
         int tw = MeasureText(names[i], 14);
         DrawText(names[i], sx + (slotW - tw) / 2, slotY + 10, 14, isSelected ? WHITE : LIGHTGRAY);
 
-        // 切換 CD 遮罩（顯示在其他未選中槽位上）
         if (!isSelected && ult.swapCooldownTimer > 0.0f) {
             float ratio = ult.swapCooldownTimer / ULT_SWAP_COOLDOWN;
             DrawRectangle(sx, slotY, slotW, static_cast<int>(slotH * ratio), Fade(BLACK, 0.65f));
@@ -340,5 +391,74 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
 
     if (ult.swapCooldownTimer > 0.0f) {
         DrawText(TextFormat("SWAP CD: %.1fs", ult.swapCooldownTimer), startX, slotY - 38, 13, LIGHTGRAY);
+    }
+}
+
+void DrawUltimateWheel(const UltimateSystem& ult) {
+    if (!ult.wheelOpen) return;
+
+    // 淡暗背景凸顯輪盤
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.28f));
+
+    const Vector2 c = ult.wheelCenter;
+    const Vector2 offsets[4] = {
+        { 0.0f, -84.0f },  // 0: 上
+        { 112.0f, 0.0f },  // 1: 右
+        { 0.0f, 84.0f },   // 2: 下
+        { -112.0f, 0.0f }  // 3: 左
+    };
+    const char* titles[4] = { "CHRONO", "NOVA", "RESTORE", "LASER" };
+    const char* subs[4] = { "Slow-Mo", "Clear Wave", "Heal+Invuln", "Pierce Beam" };
+    const Color colors[4] = { SKYBLUE, ORANGE, GREEN, MAGENTA };
+
+    // 畫中心到滑鼠的指向線
+    Vector2 m = GetMousePosition();
+    Color pointerColor = (ult.wheelHoverIndex >= 0) ? colors[ult.wheelHoverIndex] : GRAY;
+    DrawLineEx(c, m, 2.5f, Fade(pointerColor, 0.8f));
+
+    // 畫外環軌道
+    DrawCircleLines(static_cast<int>(c.x), static_cast<int>(c.y), 86.0f, Fade(WHITE, 0.22f));
+
+    // 畫四個方向選項卡片
+    const int cardW = 112;
+    const int cardH = 44;
+    for (int i = 0; i < 4; ++i) {
+        Vector2 pos = { c.x + offsets[i].x, c.y + offsets[i].y };
+        bool hovered = (ult.wheelHoverIndex == i);
+        bool current = (static_cast<int>(ult.selected) == i);
+
+        DrawLineEx(c, pos, hovered ? 3.0f : 1.5f, hovered ? colors[i] : Fade(GRAY, 0.35f));
+
+        int rx = static_cast<int>(pos.x - cardW * 0.5f);
+        int ry = static_cast<int>(pos.y - cardH * 0.5f);
+        Color bg = hovered ? Fade(colors[i], 0.45f) : (current ? Fade(colors[i], 0.22f) : Fade(Color{ 18, 22, 32, 255 }, 0.92f));
+        Color border = hovered ? WHITE : (current ? colors[i] : GRAY);
+
+        DrawRectangle(rx, ry, cardW, cardH, bg);
+        DrawRectangleLinesEx({ static_cast<float>(rx), static_cast<float>(ry),
+                               static_cast<float>(cardW), static_cast<float>(cardH) },
+            hovered ? 3.0f : 1.5f, border);
+
+        int tw = MeasureText(titles[i], 15);
+        DrawText(titles[i], static_cast<int>(pos.x) - tw / 2, ry + 6, 15, WHITE);
+        int sw = MeasureText(subs[i], 11);
+        DrawText(subs[i], static_cast<int>(pos.x) - sw / 2, ry + 25, 11, hovered ? WHITE : LIGHTGRAY);
+    }
+
+    // 中心圓心（顯示取消或切換冷卻狀態）
+    DrawCircleV(c, 26.0f, Fade(Color{ 18, 22, 32, 255 }, 0.95f));
+    DrawCircleLines(static_cast<int>(c.x), static_cast<int>(c.y), 26.0f,
+        (ult.swapCooldownTimer > 0.0f) ? RED : WHITE);
+
+    if (ult.swapCooldownTimer > 0.0f) {
+        const char* cdTxt = TextFormat("%.1fs", ult.swapCooldownTimer);
+        int w = MeasureText(cdTxt, 13);
+        DrawText(cdTxt, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 7, 13, RED);
+    }
+    else {
+        const char* label = (ult.wheelHoverIndex == -1) ? "CANCEL" : "SELECT";
+        int w = MeasureText(label, 11);
+        DrawText(label, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 6, 11,
+            (ult.wheelHoverIndex == -1) ? LIGHTGRAY : YELLOW);
     }
 }

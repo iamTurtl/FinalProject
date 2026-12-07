@@ -18,7 +18,6 @@ void SpawnPickup(std::vector<Pickup>& pickups, PickupType type, Vector2 pos) {
 }
 
 void SpawnRandomPickup(std::vector<Pickup>& pickups, Vector2 pos) {
-    // 權重分配：補血 20%、護盾 20%、射速 30%、雙管 30%（避免補品氾濫）
     int roll = GetRandomValue(0, 99);
     PickupType type;
     if (roll < 20) {
@@ -53,6 +52,8 @@ void SpawnAllPickupsForTest(std::vector<Pickup>& pickups, Vector2 center) {
 }
 
 void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt, bool magnetEnabled) {
+    if (dt <= 0.0f) return;
+
     for (auto& p : pickups) {
         if (!p.active) continue;
 
@@ -64,14 +65,12 @@ void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt, bool 
 
         p.bobPhase += 4.5f * dt;
 
-        // 彈出初速衰減
         p.pos.x += p.vel.x * dt;
         p.pos.y += p.vel.y * dt;
         float damp = std::exp(-5.0f * dt);
         p.vel.x *= damp;
         p.vel.y *= damp;
 
-        // 僅在開啟「磁吸輔助（Easy）」時吸引道具
         if (magnetEnabled) {
             Vector2 toPlayer = { player.pos.x - p.pos.x, player.pos.y - p.pos.y };
             float dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
@@ -81,19 +80,17 @@ void UpdatePickups(std::vector<Pickup>& pickups, Player& player, float dt, bool 
             }
         }
 
-        // 限制留在畫面內
         if (p.pos.x < 30.0f) p.pos.x = 30.0f;
         if (p.pos.x > SCREEN_WIDTH - 30.0f) p.pos.x = SCREEN_WIDTH - 30.0f;
         if (p.pos.y < 190.0f) p.pos.y = 190.0f;
         if (p.pos.y > SCREEN_HEIGHT - 30.0f) p.pos.y = SCREEN_HEIGHT - 30.0f;
 
-        // 撿取判定
         if (CheckCollisionCircles(p.pos, p.radius, player.pos, player.radius + 4.0f)) {
             if (p.type == PickupType::HEAL) {
                 HealPlayer(player, PICKUP_HEAL_AMOUNT);
             }
             else if (p.type == PickupType::SHIELD) {
-                AddPlayerShield(player, PICKUP_SHIELD_AMOUNT);
+                AddPlayerShield(player, 1);
             }
             else if (p.type == PickupType::RAPID_FIRE) {
                 ApplyRapidFireBuff(player, PICKUP_BUFF_DURATION);

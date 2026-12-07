@@ -1,5 +1,4 @@
 #include "enemy.h"
-#include "config.h"
 #include <algorithm>
 #include <cmath>
 
@@ -57,7 +56,6 @@ void SpawnSniper(std::vector<Enemy>& enemies, Vector2 pos) {
 }
 
 void SpawnBossGuard(std::vector<Enemy>& enemies) {
-    // 從 Boss 機體下緣左右其中一側部署而出
     int existingGuards = 0;
     for (const auto& existing : enemies) {
         if (existing.active && existing.type == EnemyType::SHIELDED_GUARD) {
@@ -137,12 +135,19 @@ void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type) {
     }
 }
 
-void ApplyChaserKnockback(Enemy& enemy, Vector2 fromPos) {
-    if (enemy.type != EnemyType::CHASER) return;
+void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos, float speed, float duration) {
+    if (enemy.type != EnemyType::CHASER && enemy.type != EnemyType::SNIPER) return;
 
     Vector2 away = NormalizeVec({ enemy.pos.x - fromPos.x, enemy.pos.y - fromPos.y });
-    enemy.knockbackVel = { away.x * CHASER_KNOCKBACK_SPEED, away.y * CHASER_KNOCKBACK_SPEED };
-    enemy.knockbackTimer = CHASER_KNOCKBACK_DURATION;
+    enemy.knockbackVel = { away.x * speed, away.y * speed };
+    enemy.knockbackTimer = duration;
+
+    // 狙擊怪被彈開時會中斷蓄力瞄準
+    if (enemy.type == EnemyType::SNIPER && enemy.isCharging) {
+        enemy.isCharging = false;
+        enemy.aimLocked = false;
+        enemy.shootTimer = 1.2f;
+    }
 }
 
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
@@ -176,7 +181,27 @@ const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies) {
     return nullptr;
 }
 
+static void StepKnockback(Enemy& e, float dt) {
+    e.knockbackTimer -= dt;
+    e.pos.x += e.knockbackVel.x * dt;
+    e.pos.y += e.knockbackVel.y * dt;
+
+    float damp = std::exp(-6.5f * dt);
+    e.knockbackVel.x *= damp;
+    e.knockbackVel.y *= damp;
+
+    if (e.pos.x < e.radius) e.pos.x = e.radius;
+    if (e.pos.x > SCREEN_WIDTH - e.radius) e.pos.x = SCREEN_WIDTH - e.radius;
+    if (e.pos.y < e.radius) e.pos.y = e.radius;
+    if (e.pos.y > SCREEN_HEIGHT - e.radius) e.pos.y = SCREEN_HEIGHT - e.radius;
+}
+
 static void UpdateSniper(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& bullets, float dt) {
+    if (e.knockbackTimer > 0.0f) {
+        StepKnockback(e, dt);
+        return;
+    }
+
     Vector2 toPlayer = { playerPos.x - e.pos.x, playerPos.y - e.pos.y };
     float dist = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
     Vector2 dir = NormalizeVec(toPlayer);
@@ -315,7 +340,8 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
 
 void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
     std::vector<Bullet>& bullets, float dt) {
-    // 先統計場上護衛數量，讓 1 隻居中、2 隻對稱展開在 Boss 前方
+    if (dt <= 0.0f) return;
+
     int totalGuards = 0;
     for (const auto& e : enemies) {
         if (e.active && e.type == EnemyType::SHIELDED_GUARD) ++totalGuards;
@@ -333,19 +359,7 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
 
         if (e.type == EnemyType::CHASER) {
             if (e.knockbackTimer > 0.0f) {
-                e.knockbackTimer -= dt;
-                e.pos.x += e.knockbackVel.x * dt;
-                e.pos.y += e.knockbackVel.y * dt;
-
-                float damp = std::exp(-6.5f * dt);
-                e.knockbackVel.x *= damp;
-                e.knockbackVel.y *= damp;
-
-                // 避免被彈出畫面外
-                if (e.pos.x < e.radius) e.pos.x = e.radius;
-                if (e.pos.x > SCREEN_WIDTH - e.radius) e.pos.x = SCREEN_WIDTH - e.radius;
-                if (e.pos.y < e.radius) e.pos.y = e.radius;
-                if (e.pos.y > SCREEN_HEIGHT - e.radius) e.pos.y = SCREEN_HEIGHT - e.radius;
+                StepKnockback(e, dt);
             }
             else {
                 Vector2 dir = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
@@ -358,7 +372,6 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
             UpdateSniper(e, playerPos, bullets, dt);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            // 計算護衛隊形目標角度：1 隻擋正中央，2 隻對稱擋在左右翼
             float slotOffset = 0.0f;
             if (totalGuards == 2) {
                 slotOffset = (guardIndex == 0) ? -0.44f : 0.44f;
@@ -373,14 +386,12 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
             if (targetAngle < 0.18f) targetAngle = 0.18f;
             if (targetAngle > PI - 0.18f) targetAngle = PI - 0.18f;
 
-            // 平滑沿著 Boss 周圍軌道移動
             float angleDiff = targetAngle - e.guardOrbitAngle;
             float maxStep = GUARD_ORBIT_SPEED * dt;
             if (angleDiff > maxStep) angleDiff = maxStep;
             if (angleDiff < -maxStep) angleDiff = -maxStep;
             e.guardOrbitAngle += angleDiff;
 
-            // 部署動畫：從 Boss 邊緣平滑展開到護衛軌道半徑
             if (e.guardCurrentRadius < GUARD_ORBIT_RADIUS) {
                 e.guardCurrentRadius += 150.0f * dt;
                 if (e.guardCurrentRadius > GUARD_ORBIT_RADIUS) {
@@ -393,11 +404,9 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
                 BOSS_POS_Y + std::sin(e.guardOrbitAngle) * e.guardCurrentRadius
             };
 
-            // 盾牌正面緩慢轉向玩家
             Vector2 dirToPlayer = NormalizeVec({ playerPos.x - e.pos.x, playerPos.y - e.pos.y });
             e.facingDir = RotateTowards(e.facingDir, dirToPlayer, GUARD_TURN_SPEED * dt);
 
-            // 護盾碎裂後的再生倒數
             if (e.shieldHp <= 0) {
                 e.shieldRegenTimer -= dt;
                 if (e.shieldRegenTimer <= 0.0f) {
@@ -467,6 +476,8 @@ static void DrawShieldArc(const Enemy& e) {
 }
 
 void DrawEnemies(const std::vector<Enemy>& enemies) {
+    bool bossAlive = (FindActiveBoss(enemies) != nullptr);
+
     for (const auto& e : enemies) {
         if (!e.active) continue;
 
@@ -491,8 +502,9 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
             DrawPolyLinesEx(e.pos, 4, e.radius + 3.0f, 0.0f, 2.0f, VIOLET);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            // 畫一條淡藍能量連結線連接 Boss，呈現護衛無人機的感覺
-            DrawLineEx({ BOSS_POS_X, BOSS_POS_Y }, e.pos, 2.0f, Fade(SKYBLUE, 0.22f));
+            if (bossAlive) {
+                DrawLineEx({ BOSS_POS_X, BOSS_POS_Y }, e.pos, 2.0f, Fade(SKYBLUE, 0.22f));
+            }
 
             Color color = (e.hitFlashTimer > 0.0f) ? WHITE : ORANGE;
             DrawPoly(e.pos, 6, e.radius, 0.0f, color);

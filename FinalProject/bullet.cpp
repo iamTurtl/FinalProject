@@ -20,14 +20,15 @@ void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
     bullets.push_back(b);
 }
 
-void UpdateBullets(std::vector<Bullet>& bullets, float dt, float enemyTimeScale) {
+void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
+    if (dt <= 0.0f) return;
+
     const float margin = 60.0f;
     for (auto& b : bullets) {
         if (!b.active) continue;
 
-        float stepDt = b.fromPlayer ? dt : (dt * enemyTimeScale);
-        b.pos.x += b.vel.x * stepDt;
-        b.pos.y += b.vel.y * stepDt;
+        b.pos.x += b.vel.x * dt;
+        b.pos.y += b.vel.y * dt;
 
         if (b.pos.x < -margin || b.pos.x > SCREEN_WIDTH + margin ||
             b.pos.y < -margin || b.pos.y > SCREEN_HEIGHT + margin) {

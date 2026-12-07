@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "config.h"
 #include "bullet.h"
 #include <vector>
 
@@ -24,7 +25,7 @@ struct Enemy {
     float shootTimer;
     float hitFlashTimer;
 
-    // Chaser 撞擊反彈狀態
+    // 擊退反彈狀態（Chaser 與 Sniper 皆支援）
     Vector2 knockbackVel;
     float knockbackTimer;
 
@@ -41,8 +42,8 @@ struct Enemy {
     bool aimLocked;
 
     // Boss 專用狀態
-    int bossPhase;         // 1: 第一階段, 2: 半血第二階段
-    int bossPattern;       // 0: 巨型散彈, 1: 環形彈幕, 2: 旋轉螺旋
+    int bossPhase;
+    int bossPattern;
     float patternTimer;
     float patternAngle;
     float visualAngle;
@@ -56,7 +57,9 @@ void SpawnBossGuard(std::vector<Enemy>& enemies);
 void SpawnBoss(std::vector<Enemy>& enemies);
 void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type);
 
-void ApplyChaserKnockback(Enemy& enemy, Vector2 fromPos);
+void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos,
+    float speed = CHASER_KNOCKBACK_SPEED,
+    float duration = CHASER_KNOCKBACK_DURATION);
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
 Enemy* FindActiveBoss(std::vector<Enemy>& enemies);
 const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies);

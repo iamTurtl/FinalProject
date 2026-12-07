@@ -9,8 +9,11 @@ void InitPlayer(Player& player) {
     player.radius = PLAYER_RADIUS;
     player.hp = PLAYER_MAX_HP;
     player.maxHp = PLAYER_MAX_HP;
-    player.shield = 30;
-    player.maxShield = PLAYER_MAX_SHIELD;
+
+    player.shieldLayers = PLAYER_MAX_SHIELD_LAYERS;
+    player.maxShieldLayers = PLAYER_MAX_SHIELD_LAYERS;
+    player.shieldBreakWaveTimer = 0.0f;
+    player.shieldBreakOrigin = player.pos;
 
     player.fireTimer = 0.0f;
     player.rapidFireTimer = 0.0f;
@@ -26,7 +29,8 @@ void InitPlayer(Player& player) {
     player.ghosts.clear();
 }
 
-void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool allowShooting) {
+void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
+    float moveDt, float skillCdDt, float realDt, bool allowShooting) {
     // 1. 計算滑鼠瞄準方向
     Vector2 mousePos = GetMousePosition();
     Vector2 toMouse = { mousePos.x - player.pos.x, mousePos.y - player.pos.y };
@@ -48,13 +52,23 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool a
         moveInput.y /= moveLen;
     }
 
-    // 3. 更新冷卻、無敵與道具 Buff 計時
-    if (player.fireTimer > 0.0f) player.fireTimer -= dt;
-    if (player.dashCooldownTimer > 0.0f) player.dashCooldownTimer -= dt;
-    if (player.invulnTimer > 0.0f) player.invulnTimer -= dt;
-    if (player.ultInvulnTimer > 0.0f) player.ultInvulnTimer -= dt;
-    if (player.rapidFireTimer > 0.0f) player.rapidFireTimer -= dt;
-    if (player.twinShotTimer > 0.0f) player.twinShotTimer -= dt;
+    // 3. 更新冷卻與計時器
+    // 技能冷卻與 Buff 倒數吃 skillCdDt（大招 1 開啟時會同步變慢）
+    if (player.dashCooldownTimer > 0.0f) player.dashCooldownTimer -= skillCdDt;
+    if (player.rapidFireTimer > 0.0f) player.rapidFireTimer -= skillCdDt;
+    if (player.twinShotTimer > 0.0f) player.twinShotTimer -= skillCdDt;
+
+    // 射擊間隔、無敵時間與破盾特效吃 realDt
+    if (player.fireTimer > 0.0f) player.fireTimer -= realDt;
+    if (player.invulnTimer > 0.0f) player.invulnTimer -= realDt;
+    if (player.ultInvulnTimer > 0.0f) player.ultInvulnTimer -= realDt;
+    if (player.shieldBreakWaveTimer > 0.0f) player.shieldBreakWaveTimer -= realDt;
+
+    if (player.dashCooldownTimer < 0.0f) player.dashCooldownTimer = 0.0f;
+    if (player.rapidFireTimer < 0.0f) player.rapidFireTimer = 0.0f;
+    if (player.twinShotTimer < 0.0f) player.twinShotTimer = 0.0f;
+    if (player.invulnTimer < 0.0f) player.invulnTimer = 0.0f;
+    if (player.ultInvulnTimer < 0.0f) player.ultInvulnTimer = 0.0f;
 
     // 4. 觸發 Phantom Dash（空白鍵）
     if (IsKeyPressed(KEY_SPACE) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
@@ -66,18 +80,18 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool a
 
     // 5. 位移更新
     if (player.isDashing) {
-        player.pos.x += player.dashDir.x * DASH_SPEED * dt;
-        player.pos.y += player.dashDir.y * DASH_SPEED * dt;
+        player.pos.x += player.dashDir.x * DASH_SPEED * moveDt;
+        player.pos.y += player.dashDir.y * DASH_SPEED * moveDt;
         player.ghosts.push_back({ player.pos, 0.6f });
 
-        player.dashTimer -= dt;
+        player.dashTimer -= moveDt;
         if (player.dashTimer <= 0.0f) {
             player.isDashing = false;
         }
     }
     else {
-        player.pos.x += moveInput.x * PLAYER_SPEED * dt;
-        player.pos.y += moveInput.y * PLAYER_SPEED * dt;
+        player.pos.x += moveInput.x * PLAYER_SPEED * moveDt;
+        player.pos.y += moveInput.y * PLAYER_SPEED * moveDt;
     }
 
     if (player.pos.x < player.radius) player.pos.x = player.radius;
@@ -85,7 +99,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool a
     if (player.pos.y < player.radius) player.pos.y = player.radius;
     if (player.pos.y > SCREEN_HEIGHT - player.radius) player.pos.y = SCREEN_HEIGHT - player.radius;
 
-    // 6. 滑鼠左鍵射擊（依道具 Buff 決定單／雙管與射速彈速）
+    // 6. 滑鼠左鍵射擊
     if (allowShooting && IsMouseButtonDown(MOUSE_BUTTON_LEFT) && player.fireTimer <= 0.0f) {
         bool rapid = (player.rapidFireTimer > 0.0f);
         bool twin = (player.twinShotTimer > 0.0f);
@@ -128,7 +142,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets, float dt, bool a
 
     // 7. 淡出衝刺殘影
     for (auto& g : player.ghosts) {
-        g.alpha -= 3.5f * dt;
+        g.alpha -= 3.5f * moveDt;
     }
     player.ghosts.erase(
         std::remove_if(player.ghosts.begin(), player.ghosts.end(),
@@ -146,23 +160,20 @@ static void DrawPlayerOverheadBars(const Player& player) {
     const int totalH = shieldH + hpH + dashH + gap * 2;
 
     int bx = static_cast<int>(player.pos.x - barW * 0.5f);
-    // 預設畫在角色頭頂；靠近視窗最上緣時自動翻到腳下避免被切掉
     bool flipBelow = (player.pos.y < 68.0f);
     int topY = flipBelow
         ? static_cast<int>(player.pos.y + player.radius + 14.0f)
         : static_cast<int>(player.pos.y - player.radius - 14.0f - totalH);
 
-    // 半透明底板，確保在密集彈幕上依然清晰
     DrawRectangle(bx - 2, topY - 2, barW + 4, totalH + 4, Fade(BLACK, 0.58f));
 
-    // 1. 護盾條（最上層，淺藍）
-    float shieldRatio = static_cast<float>(player.shield) / static_cast<float>(player.maxShield);
+    // 1. 護盾層數條（1 層滿藍，0 層暗灰）
     DrawRectangle(bx, topY, barW, shieldH, Fade(DARKGRAY, 0.85f));
-    if (shieldRatio > 0.0f) {
-        DrawRectangle(bx, topY, static_cast<int>(barW * shieldRatio), shieldH, SKYBLUE);
+    if (player.shieldLayers > 0) {
+        DrawRectangle(bx, topY, barW, shieldH, Color{ 90, 225, 255, 255 });
     }
 
-    // 2. 血量條（中層，依血量綠 → 黃 → 紅）
+    // 2. 血量條
     int hpY = topY + shieldH + gap;
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     Color hpColor = (hpRatio > 0.5f) ? GREEN : ((hpRatio > 0.25f) ? YELLOW : RED);
@@ -171,7 +182,7 @@ static void DrawPlayerOverheadBars(const Player& player) {
         DrawRectangle(bx, hpY, static_cast<int>(barW * hpRatio), hpH, hpColor);
     }
 
-    // 3. Dash 冷卻條（最下層，就緒亮黃、冷卻橘色）
+    // 3. Dash 冷卻條
     int dashY = hpY + hpH + gap;
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
@@ -180,7 +191,7 @@ static void DrawPlayerOverheadBars(const Player& player) {
     DrawRectangle(bx, dashY, static_cast<int>(barW * dashReady), dashH,
         (dashReady >= 1.0f) ? YELLOW : ORANGE);
 
-    // 若處於大招無敵期間，在狀態條外側顯示剩餘無敵秒數
+    // 若有大招無敵倒數，顯示在狀態條外側
     if (player.ultInvulnTimer > 0.0f) {
         const char* invText = TextFormat("INVULN %.1fs", player.ultInvulnTimer);
         int tw = MeasureText(invText, 11);
@@ -192,6 +203,20 @@ static void DrawPlayerOverheadBars(const Player& player) {
 void DrawPlayer(const Player& player) {
     bool twin = (player.twinShotTimer > 0.0f);
     bool rapid = (player.rapidFireTimer > 0.0f);
+
+    // 破盾衝擊波特效（青白擴散環）
+    if (player.shieldBreakWaveTimer > 0.0f) {
+        float progress = 1.0f - (player.shieldBreakWaveTimer / PLAYER_SHIELD_BREAK_WAVE_TIME);
+        float radius = player.radius + progress * (PLAYER_SHIELD_BREAK_RADIUS - player.radius);
+        float alpha = 1.0f - progress;
+        DrawCircleV(player.shieldBreakOrigin, radius, Fade(SKYBLUE, alpha * 0.20f));
+        DrawCircleLines(static_cast<int>(player.shieldBreakOrigin.x),
+            static_cast<int>(player.shieldBreakOrigin.y),
+            radius, Fade(WHITE, alpha * 0.95f));
+        DrawCircleLines(static_cast<int>(player.shieldBreakOrigin.x),
+            static_cast<int>(player.shieldBreakOrigin.y),
+            radius - 4.0f, Fade(SKYBLUE, alpha));
+    }
 
     for (const auto& g : player.ghosts) {
         DrawCircleV(g.pos, player.radius, Fade(SKYBLUE, g.alpha));
@@ -207,16 +232,18 @@ void DrawPlayer(const Player& player) {
             player.radius + 9.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
     }
 
+    // 破盾／受擊閃白無敵效果
+    bool flashingWhite = (player.invulnTimer > 0.0f && static_cast<int>(player.invulnTimer * 18) % 2 == 0);
     Color bodyColor = BLUE;
     if (player.isDashing) {
         bodyColor = Fade(SKYBLUE, 0.75f);
     }
-    else if (player.invulnTimer > 0.0f && static_cast<int>(player.invulnTimer * 20) % 2 == 0) {
+    else if (flashingWhite) {
         bodyColor = WHITE;
     }
 
-    // 畫單管或雙管槍管
-    Color gunColor = twin ? GOLD : (rapid ? YELLOW : LIGHTGRAY);
+    // 單管或雙管槍管
+    Color gunColor = flashingWhite ? WHITE : (twin ? GOLD : (rapid ? YELLOW : LIGHTGRAY));
     if (twin) {
         Vector2 perp = { -player.aimDir.y, player.aimDir.x };
         float gunLen = player.radius + 12.0f;
@@ -241,11 +268,13 @@ void DrawPlayer(const Player& player) {
     DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius,
         twin ? GOLD : (rapid ? YELLOW : WHITE));
 
-    if (player.shield > 0) {
-        DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius + 5.0f, SKYBLUE);
+    // 1 層實體護盾外框（青藍六邊能量盾）
+    if (player.shieldLayers > 0) {
+        float shieldRot = static_cast<float>(GetTime()) * 35.0f;
+        DrawCircleV(player.pos, player.radius + 6.5f, Fade(SKYBLUE, 0.14f));
+        DrawPolyLinesEx(player.pos, 6, player.radius + 8.0f, shieldRot, 2.5f, Color{ 95, 225, 255, 255 });
     }
 
-    // 畫角色頭頂的護盾 / 血量 / Dash 精簡狀態條
     DrawPlayerOverheadBars(player);
 }
 
@@ -253,19 +282,22 @@ bool IsPlayerInvincible(const Player& player) {
     return player.isDashing || player.invulnTimer > 0.0f || player.ultInvulnTimer > 0.0f;
 }
 
-void DamagePlayer(Player& player, int amount) {
-    if (IsPlayerInvincible(player) || amount <= 0) return;
+bool DamagePlayer(Player& player, int amount) {
+    if (IsPlayerInvincible(player) || amount <= 0) return false;
 
-    if (player.shield > 0) {
-        int absorbed = (player.shield >= amount) ? amount : player.shield;
-        player.shield -= absorbed;
-        amount -= absorbed;
+    // 擁有護盾層數：抵擋整次攻擊、護盾碎裂、進入更長閃白無敵
+    if (player.shieldLayers > 0) {
+        player.shieldLayers -= 1;
+        player.invulnTimer = PLAYER_SHIELD_BREAK_INVULN;
+        player.shieldBreakWaveTimer = PLAYER_SHIELD_BREAK_WAVE_TIME;
+        player.shieldBreakOrigin = player.pos;
+        return true;
     }
 
     player.hp -= amount;
     if (player.hp < 0) player.hp = 0;
-
     player.invulnTimer = PLAYER_HURT_INVULN;
+    return false;
 }
 
 void HealPlayer(Player& player, int amount) {
@@ -273,9 +305,11 @@ void HealPlayer(Player& player, int amount) {
     if (player.hp > player.maxHp) player.hp = player.maxHp;
 }
 
-void AddPlayerShield(Player& player, int amount) {
-    player.shield += amount;
-    if (player.shield > player.maxShield) player.shield = player.maxShield;
+void AddPlayerShield(Player& player, int layers) {
+    player.shieldLayers += layers;
+    if (player.shieldLayers > player.maxShieldLayers) {
+        player.shieldLayers = player.maxShieldLayers;
+    }
 }
 
 void ApplyRapidFireBuff(Player& player, float duration) {

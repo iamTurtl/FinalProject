@@ -6,6 +6,7 @@
 #include "pickup.h"
 #include "ultimate.h"
 #include <vector>
+#include <cmath>
 
 struct ArenaManager {
     float summonTimer;
@@ -18,22 +19,31 @@ struct ArenaManager {
 
 static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
-    ArenaManager& arena, int& score) {
+    ArenaManager& arena, int& score, bool sandboxMode, bool& godMode) {
     InitPlayer(player);
     InitUltimate(ult);
     bullets.clear();
     enemies.clear();
     pickups.clear();
     score = 0;
-
-    SpawnBoss(enemies);
+    godMode = false;
 
     arena.summonTimer = 2.8f;
     arena.phase2Announced = false;
     arena.nextBossDropHp = BOSS_MAX_HP - BOSS_DROP_HP_STEP;
-    arena.bannerTimer = 2.2f;
-    arena.bannerText = "BOSS BATTLE - PHASE 1";
-    arena.bannerColor = SKYBLUE;
+
+    if (sandboxMode) {
+        RefillUltimateForTest(ult);
+        arena.bannerTimer = 2.6f;
+        arena.bannerText = "DEMO SANDBOX - USE F1~F9 TO SHOWCASE";
+        arena.bannerColor = GOLD;
+    }
+    else {
+        SpawnBoss(enemies);
+        arena.bannerTimer = 2.2f;
+        arena.bannerText = "BOSS BATTLE - PHASE 1";
+        arena.bannerColor = SKYBLUE;
+    }
 }
 
 static int CountActiveMinions(const std::vector<Enemy>& enemies) {
@@ -52,10 +62,48 @@ static int CountActiveGuards(const std::vector<Enemy>& enemies) {
     return count;
 }
 
+static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets,
+    std::vector<Enemy>& enemies) {
+    const float rSq = PLAYER_SHIELD_BREAK_RADIUS * PLAYER_SHIELD_BREAK_RADIUS;
+
+    // 1. 清除小範圍內的敵方子彈
+    for (auto& b : bullets) {
+        if (!b.active || b.fromPlayer) continue;
+        float dx = b.pos.x - origin.x;
+        float dy = b.pos.y - origin.y;
+        if (dx * dx + dy * dy <= rSq) {
+            b.active = false;
+        }
+    }
+
+    // 2. 彈開周圍敵人（Chaser 與 Sniper）
+    for (auto& e : enemies) {
+        if (!e.active) continue;
+        float dx = e.pos.x - origin.x;
+        float dy = e.pos.y - origin.y;
+        float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist <= PLAYER_SHIELD_BREAK_RADIUS + e.radius) {
+            ApplyEnemyKnockback(e, origin, PLAYER_SHIELD_BREAK_KNOCKBACK, PLAYER_SHIELD_BREAK_KNOCK_TIME);
+        }
+    }
+}
+
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
-    std::vector<Pickup>& pickups, GameState& state, float dt) {
+    std::vector<Pickup>& pickups, GameState& state,
+    bool sandboxMode, float dt) {
     if (arena.bannerTimer > 0.0f) {
         arena.bannerTimer -= dt;
+    }
+
+    if (sandboxMode) {
+        const Enemy* boss = FindActiveBoss(enemies);
+        if (boss != nullptr && boss->bossPhase == 2 && !arena.phase2Announced) {
+            arena.phase2Announced = true;
+            arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
+            arena.bannerColor = RED;
+            arena.bannerTimer = 2.2f;
+        }
+        return;
     }
 
     const Enemy* boss = FindActiveBoss(enemies);
@@ -64,7 +112,6 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
         return;
     }
 
-    // Boss 每失去 25% 血量震出 1 個強化道具
     while (boss->hp <= arena.nextBossDropHp && arena.nextBossDropHp > 0) {
         Vector2 dropPos = {
             BOSS_POS_X + static_cast<float>(GetRandomValue(-200, 200)),
@@ -126,20 +173,25 @@ static void DrawBackgroundGrid() {
 }
 
 static void DrawHUD(const Player& player, const ArenaManager& arena,
-    const std::vector<Enemy>& enemies, int score, bool magnetAssist) {
-    // 左上角詳細數值條
+    const std::vector<Enemy>& enemies, int score,
+    bool magnetAssist, bool sandboxMode, bool godMode) {
+    // 血條
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
     DrawRectangleLines(20, 20, 220, 20, WHITE);
     DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 23, 15, BLACK);
 
+    // 1 層護盾狀態條
     DrawRectangle(20, 48, 220, 16, DARKGRAY);
-    float shieldRatio = static_cast<float>(player.shield) / static_cast<float>(player.maxShield);
-    DrawRectangle(20, 48, static_cast<int>(220 * shieldRatio), 16, SKYBLUE);
+    if (player.shieldLayers > 0) {
+        DrawRectangle(20, 48, 220, 16, Color{ 90, 225, 255, 255 });
+    }
     DrawRectangleLines(20, 48, 220, 16, WHITE);
-    DrawText(TextFormat("SHIELD %d/%d", player.shield, player.maxShield), 28, 50, 13, BLACK);
+    DrawText(player.shieldLayers > 0 ? "SHIELD LAYER: 1/1 [ACTIVE]" : "SHIELD LAYER: 0/1 [BROKEN]",
+        28, 50, 12, player.shieldLayers > 0 ? BLACK : LIGHTGRAY);
 
+    // Dash 冷卻條
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
     if (dashReady > 1.0f) dashReady = 1.0f;
@@ -166,10 +218,21 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
     }
 
-    // 分數與難度模式標示
-    DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 230, 20, 24, WHITE);
-    DrawText(magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
-        SCREEN_WIDTH - 230, 50, 15, magnetAssist ? SKYBLUE : LIGHTGRAY);
+    // 右上角分數、模式與無敵標籤
+    DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 235, 20, 24, WHITE);
+    if (sandboxMode) {
+        DrawText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
+    }
+    else {
+        DrawText(magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
+            SCREEN_WIDTH - 235, 50, 15, magnetAssist ? SKYBLUE : LIGHTGRAY);
+    }
+
+    if (godMode) {
+        DrawRectangle(SCREEN_WIDTH - 235, 72, 215, 24, Fade(GOLD, 0.22f));
+        DrawRectangleLines(SCREEN_WIDTH - 235, 72, 215, 24, GOLD);
+        DrawText("GOD MODE [F2]: ON", SCREEN_WIDTH - 222, 77, 15, GOLD);
+    }
 
     // Boss 頂部大血條
     const Enemy* boss = FindActiveBoss(enemies);
@@ -193,14 +256,32 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 
     // 階段切換橫幅
     if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
-        int fontSize = 38;
+        int fontSize = 34;
         int textW = MeasureText(arena.bannerText, fontSize);
-        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 260, fontSize, Fade(arena.bannerColor, 0.92f));
+        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 250, fontSize, Fade(arena.bannerColor, 0.92f));
     }
 
-    // 右下角測試／Demo 快捷鍵
-    DrawText("[F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Max Ult",
-        SCREEN_WIDTH - 410, SCREEN_HEIGHT - 22, 14, GRAY);
+    // 展示快捷鍵清單
+    if (sandboxMode) {
+        int panelX = 16;
+        int panelY = SCREEN_HEIGHT - 205;
+        DrawRectangle(panelX, panelY, 278, 190, Fade(BLACK, 0.65f));
+        DrawRectangleLines(panelX, panelY, 278, 190, Fade(GOLD, 0.7f));
+        DrawText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
+        DrawText("[F1] Spawn Chaser", panelX + 10, panelY + 30, 13, LIGHTGRAY);
+        DrawText("[F2] Toggle God Mode (Invincible)", panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
+        DrawText("[F3] Spawn Sniper", panelX + 10, panelY + 66, 13, LIGHTGRAY);
+        DrawText("[F4] Spawn Shielded Guard", panelX + 10, panelY + 84, 13, LIGHTGRAY);
+        DrawText("[F5] Spawn Boss / Boss Phase 2", panelX + 10, panelY + 102, 13, LIGHTGRAY);
+        DrawText("[F6] Full HP & 1-Layer Shield", panelX + 10, panelY + 120, 13, SKYBLUE);
+        DrawText("[F7] Spawn All 4 Pickups", panelX + 10, panelY + 138, 13, LIGHTGRAY);
+        DrawText("[F8] Instant Full Ult Energy", panelX + 10, panelY + 156, 13, GOLD);
+        DrawText("[F9] Clear All Enemies & Bullets", panelX + 10, panelY + 172, 13, RED);
+    }
+    else {
+        DrawText("[F2] God Mode  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Full Ult",
+            SCREEN_WIDTH - 515, SCREEN_HEIGHT - 22, 14, GRAY);
+    }
 }
 
 int main() {
@@ -209,7 +290,9 @@ int main() {
     SetExitKey(KEY_NULL);
 
     GameState state = GameState::MENU;
-    bool magnetAssist = false; // 預設關閉磁吸（Normal 模式）
+    bool magnetAssist = false;
+    bool sandboxMode = false;
+    bool godMode = false;
 
     Player player;
     UltimateSystem ult;
@@ -219,7 +302,7 @@ int main() {
     ArenaManager arena{};
     int score = 0;
 
-    ResetGame(player, ult, bullets, enemies, pickups, arena, score);
+    ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -230,7 +313,13 @@ int main() {
                 magnetAssist = !magnetAssist;
             }
             if (IsKeyPressed(KEY_ENTER)) {
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score);
+                sandboxMode = false;
+                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+                state = GameState::PLAYING;
+            }
+            else if (IsKeyPressed(KEY_TAB)) {
+                sandboxMode = true;
+                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
         }
@@ -239,15 +328,9 @@ int main() {
                 state = GameState::PAUSED;
             }
             else {
-                // 測試／Demo 快捷鍵
-                if (IsKeyPressed(KEY_F5)) {
-                    Enemy* boss = FindActiveBoss(enemies);
-                    if (boss != nullptr && boss->hp > boss->maxHp / 2) {
-                        boss->hp = boss->maxHp / 2;
-                    }
-                }
-                if (IsKeyPressed(KEY_F6) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
-                    SpawnBossGuard(enemies);
+                // 通用展示快捷鍵
+                if (IsKeyPressed(KEY_F2)) {
+                    godMode = !godMode;
                 }
                 if (IsKeyPressed(KEY_F7)) {
                     SpawnAllPickupsForTest(pickups, player.pos);
@@ -256,17 +339,76 @@ int main() {
                     RefillUltimateForTest(ult);
                 }
 
-                float enemyTimeScale = GetUltimateEnemyTimeScale(ult);
-                bool allowShooting = !IsUltimateChannelingLaser(ult);
+                if (sandboxMode) {
+                    if (IsKeyPressed(KEY_F1)) {
+                        SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
+                    }
+                    if (IsKeyPressed(KEY_F3)) {
+                        SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
+                    }
+                    if (IsKeyPressed(KEY_F4) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
+                        SpawnBossGuard(enemies);
+                    }
+                    if (IsKeyPressed(KEY_F5)) {
+                        Enemy* boss = FindActiveBoss(enemies);
+                        if (boss == nullptr) {
+                            SpawnBoss(enemies);
+                            arena.phase2Announced = false;
+                        }
+                        else if (boss->hp > boss->maxHp / 2) {
+                            boss->hp = boss->maxHp / 2;
+                        }
+                    }
+                    if (IsKeyPressed(KEY_F6)) {
+                        player.hp = player.maxHp;
+                        player.shieldLayers = player.maxShieldLayers;
+                    }
+                    if (IsKeyPressed(KEY_F9)) {
+                        enemies.clear();
+                        bullets.clear();
+                        arena.phase2Announced = false;
+                    }
+                }
+                else {
+                    if (IsKeyPressed(KEY_F5)) {
+                        Enemy* boss = FindActiveBoss(enemies);
+                        if (boss != nullptr && boss->hp > boss->maxHp / 2) {
+                            boss->hp = boss->maxHp / 2;
+                        }
+                    }
+                    if (IsKeyPressed(KEY_F6) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
+                        SpawnBossGuard(enemies);
+                    }
+                }
 
-                UpdatePlayer(player, bullets, dt, allowShooting);
-                UpdateUltimate(ult, player, bullets, enemies, pickups, score, dt);
-                UpdateBullets(bullets, dt, enemyTimeScale);
-                UpdateEnemies(enemies, player.pos, bullets, dt * enemyTimeScale);
-                UpdatePickups(pickups, player, dt, magnetAssist);
-                UpdateArena(arena, enemies, pickups, state, dt * enemyTimeScale);
+                // Shift 輪盤與時間流速計算
+                UpdateUltimateWheelInput(ult);
+                bool wheelOpen = IsUltimateWheelOpen(ult);
 
-                // 碰撞判定：玩家子彈 vs 敵人（先判護盾再判本體）
+                float simScale = wheelOpen ? ULT_WHEEL_TIME_SCALE : 1.0f;
+                float chronoScale = GetUltimateTimeScale(ult);
+                float totalSlow = simScale * chronoScale;
+
+                float playerMoveDt = dt * simScale;
+                float skillCdDt = dt * totalSlow;
+                float playerRealDt = dt * simScale;
+                float bulletDt = dt * totalSlow;
+                float enemyDt = dt * totalSlow;
+                float pickupDt = dt * simScale;
+                float ultActiveDt = dt * simScale;
+                float arenaDt = dt * totalSlow;
+
+                bool allowShooting = !wheelOpen && !IsUltimateChannelingLaser(ult);
+                bool allowUltCast = !wheelOpen;
+
+                UpdatePlayer(player, bullets, playerMoveDt, skillCdDt, playerRealDt, allowShooting);
+                UpdateUltimate(ult, player, bullets, enemies, pickups, score, ultActiveDt, skillCdDt, allowUltCast);
+                UpdateBullets(bullets, bulletDt);
+                UpdateEnemies(enemies, player.pos, bullets, enemyDt);
+                UpdatePickups(pickups, player, pickupDt, magnetAssist);
+                UpdateArena(arena, enemies, pickups, state, sandboxMode, arenaDt);
+
+                // 碰撞判定：玩家子彈 vs 敵人
                 for (auto& b : bullets) {
                     if (!b.active || !b.fromPlayer) continue;
                     for (auto& e : enemies) {
@@ -299,26 +441,38 @@ int main() {
                     }
                 }
 
-                // 碰撞判定：敵人子彈 vs 玩家（Dash 與無敵期間直接穿透不吃彈）
-                if (!IsPlayerInvincible(player)) {
+                // 碰撞判定：敵人子彈 vs 玩家（God Mode / Dash / 無敵期間直接穿透不吃彈）
+                if (!godMode && !IsPlayerInvincible(player)) {
                     for (auto& b : bullets) {
                         if (!b.active || b.fromPlayer) continue;
                         if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
                             b.active = false;
-                            DamagePlayer(player, b.damage);
+                            if (DamagePlayer(player, b.damage)) {
+                                TriggerShieldBreakBlast(player.pos, bullets, enemies);
+                            }
                             break;
                         }
                     }
                 }
 
-                // 碰撞判定：敵人本體 vs 玩家（Chaser 撞擊反彈）
+                // 碰撞判定：敵人本體 vs 玩家
                 for (auto& e : enemies) {
                     if (!e.active) continue;
                     if (CheckCollisionCircles(player.pos, player.radius, e.pos, e.radius)) {
                         if (!player.isDashing) {
-                            DamagePlayer(player, e.contactDamage);
-                            if (e.type == EnemyType::CHASER) {
-                                ApplyChaserKnockback(e, player.pos);
+                            if (godMode) {
+                                if (e.type == EnemyType::CHASER) {
+                                    ApplyEnemyKnockback(e, player.pos);
+                                }
+                            }
+                            else {
+                                bool shieldBroke = DamagePlayer(player, e.contactDamage);
+                                if (shieldBroke) {
+                                    TriggerShieldBreakBlast(player.pos, bullets, enemies);
+                                }
+                                else if (e.type == EnemyType::CHASER) {
+                                    ApplyEnemyKnockback(e, player.pos);
+                                }
                             }
                         }
                     }
@@ -337,14 +491,20 @@ int main() {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score);
+                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
+            }
+            else if (IsKeyPressed(KEY_B)) {
+                state = GameState::MENU;
             }
         }
         else if (state == GameState::GAME_OVER || state == GameState::WIN) {
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R)) {
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score);
+                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
+            }
+            else if (IsKeyPressed(KEY_B)) {
+                state = GameState::MENU;
             }
         }
 
@@ -353,18 +513,19 @@ int main() {
         DrawBackgroundGrid();
 
         if (state == GameState::MENU) {
-            DrawText("BULLET HELL - BOSS ARENA", 375, 185, 42, SKYBLUE);
-            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 265, 20, LIGHTGRAY);
-            DrawText("1-4: Switch Ultimate (Swap CD)  |  RMB or E: Cast Ultimate", 300, 300, 20, GOLD);
-            DrawText("Collect Drops for Heal, Shield, Rapid Fire & Twin Barrel!", 335, 335, 20, GREEN);
+            DrawText("BULLET HELL - BOSS ARENA", 375, 165, 42, SKYBLUE);
+            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 245, 20, LIGHTGRAY);
+            DrawText("Hold [SHIFT] Wheel or [1-4]: Switch Ultimate  |  [RMB / E]: Cast", 275, 280, 20, GOLD);
+            DrawText("1-Layer Shield breaks into Bullet-Clear & Knockback Blast!", 320, 315, 20, Color{ 95, 225, 255, 255 });
 
             const char* assistText = magnetAssist
                 ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
                 : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
-            int atW = MeasureText(assistText, 22);
-            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 390, 22, magnetAssist ? SKYBLUE : ORANGE);
+            int atW = MeasureText(assistText, 21);
+            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 370, 21, magnetAssist ? SKYBLUE : ORANGE);
 
-            DrawText("Press [ENTER] to Start", 495, 460, 28, YELLOW);
+            DrawText("Press [ENTER] to Start Boss Battle", 415, 435, 26, YELLOW);
+            DrawText("Press [TAB] to Enter Demo Sandbox", 425, 480, 24, GOLD);
         }
         else {
             DrawUltimateBackdrop(ult);
@@ -373,33 +534,42 @@ int main() {
             DrawBullets(bullets);
             DrawUltimateEffects(ult, player);
             DrawPlayer(player);
-            DrawHUD(player, arena, enemies, score, magnetAssist);
+
+            // God Mode 角色金色無敵外環
+            if (godMode) {
+                float pulse = 2.0f * std::sin(static_cast<float>(GetTime()) * 10.0f);
+                DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
+                    player.radius + 11.0f + pulse, GOLD);
+            }
+
+            DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode);
             DrawUltimateHUD(ult);
+            DrawUltimateWheel(ult);
 
             Vector2 m = GetMousePosition();
             DrawCircleLines(static_cast<int>(m.x), static_cast<int>(m.y), 8.0f, YELLOW);
 
             if (state == GameState::PAUSED) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.55f));
-                DrawText("PAUSED", 555, 265, 44, WHITE);
+                DrawText("PAUSED", 555, 255, 44, WHITE);
                 const char* pauseAssist = magnetAssist
                     ? "[M] Pickup Magnet Assist: ON (Easy)"
                     : "[M] Pickup Magnet Assist: OFF (Normal)";
                 int paW = MeasureText(pauseAssist, 20);
-                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, 335, 20, magnetAssist ? SKYBLUE : ORANGE);
-                DrawText("Press [ESC] to Resume  |  [R] to Restart", 425, 385, 22, LIGHTGRAY);
+                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, 325, 20, magnetAssist ? SKYBLUE : ORANGE);
+                DrawText("[ESC] Resume  |  [R] Restart  |  [B] Back to Menu", 390, 375, 22, LIGHTGRAY);
             }
             else if (state == GameState::GAME_OVER) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
-                DrawText("GAME OVER", 500, 260, 50, RED);
-                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 335, 28, WHITE);
-                DrawText("Press [ENTER] or [R] to Retry", 460, 400, 24, YELLOW);
+                DrawText("GAME OVER", 500, 255, 50, RED);
+                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 330, 28, WHITE);
+                DrawText("[ENTER / R] Retry  |  [B] Back to Menu", 410, 395, 24, YELLOW);
             }
             else if (state == GameState::WIN) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
-                DrawText("VICTORY!", 530, 255, 52, GOLD);
-                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 335, 28, WHITE);
-                DrawText("Press [ENTER] or [R] to Play Again", 435, 400, 24, YELLOW);
+                DrawText("VICTORY!", 530, 250, 52, GOLD);
+                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 325, 28, WHITE);
+                DrawText("[ENTER / R] Play Again  |  [B] Back to Menu", 390, 390, 24, YELLOW);
             }
         }
 

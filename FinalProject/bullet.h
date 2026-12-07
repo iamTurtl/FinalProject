@@ -15,5 +15,5 @@ struct Bullet {
 
 void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
     float speed, float radius, float length, int damage, bool fromPlayer, Color color);
-void UpdateBullets(std::vector<Bullet>& bullets, float dt, float enemyTimeScale = 1.0f);
+void UpdateBullets(std::vector<Bullet>& bullets, float dt);
 void DrawBullets(const std::vector<Bullet>& bullets);

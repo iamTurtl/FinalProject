@@ -16,10 +16,17 @@ enum class GameState {
 constexpr float PLAYER_SPEED = 320.0f;
 constexpr float PLAYER_RADIUS = 16.0f;
 constexpr int PLAYER_MAX_HP = 100;
-constexpr int PLAYER_MAX_SHIELD = 50;
+constexpr int PLAYER_MAX_SHIELD_LAYERS = 1;       // 最多 1 層護盾
 constexpr float PLAYER_FIRE_COOLDOWN = 0.14f;
 constexpr float PLAYER_RAPID_FIRE_COOLDOWN = 0.085f;
 constexpr float PLAYER_HURT_INVULN = 0.6f;
+
+// 護盾破裂效果（更長閃白無敵＋小範圍清彈與彈開敵人）
+constexpr float PLAYER_SHIELD_BREAK_INVULN = 1.6f;
+constexpr float PLAYER_SHIELD_BREAK_RADIUS = 175.0f;
+constexpr float PLAYER_SHIELD_BREAK_KNOCKBACK = 540.0f;
+constexpr float PLAYER_SHIELD_BREAK_KNOCK_TIME = 0.30f;
+constexpr float PLAYER_SHIELD_BREAK_WAVE_TIME = 0.35f;
 
 // 玩家子彈（長條形能量彈）
 constexpr float PLAYER_BULLET_SPEED = 820.0f;
@@ -67,7 +74,7 @@ constexpr int BOSS_CONTACT_DAMAGE = 25;
 constexpr int BOSS_SCORE = 5000;
 constexpr float BOSS_PATTERN_DURATION = 5.5f;
 constexpr int BOSS_BULLET_DAMAGE = 14;
-constexpr int BOSS_DROP_HP_STEP = 750; // Boss 每扣 25% 血量震出 1 個掉落物
+constexpr int BOSS_DROP_HP_STEP = 750;
 
 // 小怪 3：Shielded Guard（Boss 旁護衛＋可破壞再生盾）
 constexpr float GUARD_RADIUS = 22.0f;
@@ -85,12 +92,11 @@ constexpr int GUARD_MAX_ACTIVE = 2;
 // 掉落物（Pickups）
 constexpr float PICKUP_RADIUS = 14.0f;
 constexpr float PICKUP_LIFETIME = 12.0f;
-constexpr int PICKUP_DROP_CHANCE_NORMAL = 25; // Chaser / Sniper 掉落率 (%)
-constexpr int PICKUP_DROP_CHANCE_GUARD = 50;  // Shielded Guard 掉落率 (%)
+constexpr int PICKUP_DROP_CHANCE_NORMAL = 25;
+constexpr int PICKUP_DROP_CHANCE_GUARD = 50;
 constexpr float PICKUP_MAGNET_RADIUS = 140.0f;
 constexpr float PICKUP_MAGNET_SPEED = 360.0f;
 constexpr int PICKUP_HEAL_AMOUNT = 20;
-constexpr int PICKUP_SHIELD_AMOUNT = 20;
 constexpr float PICKUP_BUFF_DURATION = 8.0f;
 
 // 大招系統（Ultimates）
@@ -100,6 +106,7 @@ constexpr float ULT_ENERGY_ON_KILL = 12.0f;
 constexpr float ULT_PASSIVE_REGEN = 1.5f;
 constexpr float ULT_SWAP_COOLDOWN = 1.2f;
 constexpr float ULT_CAST_COOLDOWN = 6.0f;
+constexpr float ULT_WHEEL_TIME_SCALE = 0.12f; // 按住 Q 輪盤時的慢動作倍率
 
 // 各大招細部數值
 constexpr float ULT_CHRONO_DURATION = 4.5f;
@@ -108,7 +115,7 @@ constexpr float ULT_NOVA_BLAST_RADIUS = 480.0f;
 constexpr float ULT_NOVA_MAX_RADIUS = 1450.0f;
 constexpr float ULT_NOVA_EXPAND_SPEED = 2200.0f;
 constexpr int ULT_NOVA_DAMAGE = 240;
-constexpr float ULT_RESTORE_INVULN = 4.0f; // 大招 3：滿血滿護盾＋4 秒無敵
+constexpr float ULT_RESTORE_INVULN = 4.0f;
 constexpr float ULT_LASER_DURATION = 2.2f;
 constexpr float ULT_LASER_TICK = 0.08f;
 constexpr float ULT_LASER_HALF_WIDTH = 22.0f;
