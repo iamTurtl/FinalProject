@@ -20,12 +20,14 @@ void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
     bullets.push_back(b);
 }
 
-void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
+void UpdateBullets(std::vector<Bullet>& bullets, float dt, float enemyTimeScale) {
     const float margin = 60.0f;
     for (auto& b : bullets) {
         if (!b.active) continue;
-        b.pos.x += b.vel.x * dt;
-        b.pos.y += b.vel.y * dt;
+
+        float stepDt = b.fromPlayer ? dt : (dt * enemyTimeScale);
+        b.pos.x += b.vel.x * stepDt;
+        b.pos.y += b.vel.y * stepDt;
 
         if (b.pos.x < -margin || b.pos.x > SCREEN_WIDTH + margin ||
             b.pos.y < -margin || b.pos.y > SCREEN_HEIGHT + margin) {
@@ -51,12 +53,9 @@ void DrawBullets(const std::vector<Bullet>& bullets) {
             Vector2 tail = { b.pos.x - dir.x * halfLen, b.pos.y - dir.y * halfLen };
             Vector2 head = { b.pos.x + dir.x * halfLen, b.pos.y + dir.y * halfLen };
 
-            // 外層長條膠囊
             DrawLineEx(tail, head, b.radius * 2.0f, b.color);
             DrawCircleV(tail, b.radius, b.color);
             DrawCircleV(head, b.radius, b.color);
-
-            // 內層高亮核心線
             DrawLineEx(tail, head, b.radius * 0.85f, WHITE);
         }
         else {

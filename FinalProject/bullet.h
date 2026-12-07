@@ -6,7 +6,7 @@ struct Bullet {
     Vector2 pos;
     Vector2 vel;
     float radius;
-    float length; // > 0 時繪製為依速度方向對齊的長條形膠囊彈
+    float length;
     int damage;
     bool fromPlayer;
     bool active;
@@ -15,5 +15,5 @@ struct Bullet {
 
 void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
     float speed, float radius, float length, int damage, bool fromPlayer, Color color);
-void UpdateBullets(std::vector<Bullet>& bullets, float dt);
+void UpdateBullets(std::vector<Bullet>& bullets, float dt, float enemyTimeScale = 1.0f);
 void DrawBullets(const std::vector<Bullet>& bullets);

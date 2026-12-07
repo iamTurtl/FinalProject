@@ -18,14 +18,16 @@ constexpr float PLAYER_RADIUS = 16.0f;
 constexpr int PLAYER_MAX_HP = 100;
 constexpr int PLAYER_MAX_SHIELD = 50;
 constexpr float PLAYER_FIRE_COOLDOWN = 0.14f;
+constexpr float PLAYER_RAPID_FIRE_COOLDOWN = 0.085f;
 constexpr float PLAYER_HURT_INVULN = 0.6f;
 
 // 玩家子彈（長條形能量彈）
 constexpr float PLAYER_BULLET_SPEED = 820.0f;
+constexpr float PLAYER_RAPID_BULLET_SPEED = 1100.0f;
 constexpr float PLAYER_BULLET_RADIUS = 4.5f;
 constexpr float PLAYER_BULLET_LENGTH = 18.0f;
 constexpr int PLAYER_BULLET_DAMAGE = 20;
-constexpr float PLAYER_TWIN_OFFSET = 7.5f; // 雙管左右偏移距離
+constexpr float PLAYER_TWIN_OFFSET = 7.5f;
 
 // Phantom Dash（方向衝刺＋無敵）
 constexpr float DASH_SPEED = 920.0f;
@@ -65,16 +67,48 @@ constexpr int BOSS_CONTACT_DAMAGE = 25;
 constexpr int BOSS_SCORE = 5000;
 constexpr float BOSS_PATTERN_DURATION = 5.5f;
 constexpr int BOSS_BULLET_DAMAGE = 14;
+constexpr int BOSS_DROP_HP_STEP = 450; // Boss 每扣 450 HP（約 15%）震出一個掉落物
 
 // 小怪 3：Shielded Guard（Boss 旁護衛＋可破壞再生盾）
 constexpr float GUARD_RADIUS = 22.0f;
 constexpr int GUARD_MAX_HP = 90;
-constexpr int GUARD_SHIELD_MAX_HP = 60;         // 玩家打 3 下碎裂
-constexpr float GUARD_SHIELD_REGEN_TIME = 4.5f; // 碎裂後 4.5 秒恢復
+constexpr int GUARD_SHIELD_MAX_HP = 60;
+constexpr float GUARD_SHIELD_REGEN_TIME = 4.5f;
 constexpr int GUARD_CONTACT_DAMAGE = 20;
 constexpr int GUARD_SCORE = 240;
 constexpr float GUARD_TURN_SPEED = 2.2f;
 constexpr float GUARD_SHIELD_HALF_ANGLE_DEG = 65.0f;
-constexpr float GUARD_ORBIT_RADIUS = BOSS_RADIUS + 64.0f; // 圍繞 Boss 的護衛半徑
-constexpr float GUARD_ORBIT_SPEED = 1.45f;                // 沿軌道跟隨玩家的角速度（弧度/秒）
-constexpr int GUARD_MAX_ACTIVE = 2;                       // 場上最多同時存在 2 隻護衛
+constexpr float GUARD_ORBIT_RADIUS = BOSS_RADIUS + 64.0f;
+constexpr float GUARD_ORBIT_SPEED = 1.45f;
+constexpr int GUARD_MAX_ACTIVE = 2;
+
+// 掉落物（Pickups）
+constexpr float PICKUP_RADIUS = 14.0f;
+constexpr float PICKUP_LIFETIME = 12.0f;
+constexpr float PICKUP_MAGNET_RADIUS = 140.0f;
+constexpr float PICKUP_MAGNET_SPEED = 360.0f;
+constexpr int PICKUP_HEAL_AMOUNT = 30;
+constexpr int PICKUP_SHIELD_AMOUNT = 30;
+constexpr float PICKUP_BUFF_DURATION = 8.0f;
+
+// 大招系統（Ultimates）
+constexpr float ULT_MAX_ENERGY = 100.0f;
+constexpr float ULT_ENERGY_ON_HIT = 2.2f;
+constexpr float ULT_ENERGY_ON_KILL = 12.0f;
+constexpr float ULT_PASSIVE_REGEN = 1.5f;
+constexpr float ULT_SWAP_COOLDOWN = 1.2f;
+constexpr float ULT_CAST_COOLDOWN = 6.0f;
+
+// 各大招細部數值
+constexpr float ULT_CHRONO_DURATION = 4.5f;
+constexpr float ULT_CHRONO_TIME_SCALE = 0.25f;
+constexpr float ULT_NOVA_BLAST_RADIUS = 480.0f;
+constexpr float ULT_NOVA_MAX_RADIUS = 1450.0f;
+constexpr float ULT_NOVA_EXPAND_SPEED = 2200.0f;
+constexpr int ULT_NOVA_DAMAGE = 240;
+constexpr float ULT_RESTORE_INVULN = 2.0f;
+constexpr float ULT_LASER_DURATION = 2.2f;
+constexpr float ULT_LASER_TICK = 0.08f;
+constexpr float ULT_LASER_HALF_WIDTH = 22.0f;
+constexpr float ULT_LASER_LENGTH = 1500.0f;
+constexpr int ULT_LASER_TICK_DAMAGE = 32;
