@@ -21,25 +21,26 @@ struct UltimateSystem {
     float swapCooldownTimer;
     float castCooldownTimer;
 
-    // Q 鍵四方向輪盤選單狀態
+    // Shift 鍵四方向輪盤選單狀態
     bool wheelOpen;
     Vector2 wheelCenter;
-    int wheelHoverIndex; // -1: 取消區, 0:上, 1:右, 2:下, 3:左
+    int wheelHoverIndex;
 
-    // 1. Chrono Aegis
+    // 1. Chrono Aegis（持續時間內能量條漸減）
     float chronoTimer;
 
-    // 2. Nova Pulse
+    // 2. Nova Pulse（瞬間爆發）
     bool novaActive;
     Vector2 novaOrigin;
     float novaRadius;
     float novaFlashTimer;
 
-    // 3. Aegis Restore
+    // 3. Aegis Restore（無敵持續時間內能量條漸減）
+    float restoreTimer;
     float restoreVisualTimer;
     Vector2 restoreOrigin;
 
-    // 4. Hyper Laser
+    // 4. Hyper Laser（雷射持續時間內能量條漸減）
     float laserTimer;
     float laserTickTimer;
 };
@@ -49,8 +50,11 @@ void AddUltimateEnergy(UltimateSystem& ult, float amount);
 void RefillUltimateForTest(UltimateSystem& ult);
 
 float GetUltimateTimeScale(const UltimateSystem& ult);
+bool IsUltimateActive(const UltimateSystem& ult);
+bool IsUltimateReady(const UltimateSystem& ult);
 bool IsUltimateChannelingLaser(const UltimateSystem& ult);
 bool IsUltimateWheelOpen(const UltimateSystem& ult);
+Color GetSelectedUltimateColor(const UltimateSystem& ult);
 
 void UpdateUltimateWheelInput(UltimateSystem& ult);
 void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bullets,

@@ -44,11 +44,14 @@ void InitPlayer(Player& player) {
 
     player.invulnTimer = 0.0f;
     player.ultInvulnTimer = 0.0f;
+    player.ultReadyPulseTimer = 0.0f;
+    player.ultReadyColor = GOLD;
     player.ghosts.clear();
 }
 
 void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
-    float moveDt, float skillCdDt, float realDt, bool allowShooting) {
+    float moveDt, float skillCdDt, float realDt,
+    bool allowShooting, bool ultReady, Color ultColor) {
     // 1. 計算滑鼠瞄準方向
     Vector2 mousePos = GetMousePosition();
     Vector2 toMouse = { mousePos.x - player.pos.x, mousePos.y - player.pos.y };
@@ -71,20 +74,31 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     }
 
     // 3. 更新冷卻與計時器
+    // 射擊間隔、Dash 冷卻與 Buff 倒數皆吃 skillCdDt（大招 1 開啟時同步變慢）
+    if (player.fireTimer > 0.0f) player.fireTimer -= skillCdDt;
     if (player.dashCooldownTimer > 0.0f) player.dashCooldownTimer -= skillCdDt;
     if (player.rapidFireTimer > 0.0f) player.rapidFireTimer -= skillCdDt;
     if (player.twinShotTimer > 0.0f) player.twinShotTimer -= skillCdDt;
 
-    if (player.fireTimer > 0.0f) player.fireTimer -= realDt;
     if (player.invulnTimer > 0.0f) player.invulnTimer -= realDt;
     if (player.ultInvulnTimer > 0.0f) player.ultInvulnTimer -= realDt;
     if (player.shieldBreakWaveTimer > 0.0f) player.shieldBreakWaveTimer -= realDt;
 
+    if (player.fireTimer < 0.0f) player.fireTimer = 0.0f;
     if (player.dashCooldownTimer < 0.0f) player.dashCooldownTimer = 0.0f;
     if (player.rapidFireTimer < 0.0f) player.rapidFireTimer = 0.0f;
     if (player.twinShotTimer < 0.0f) player.twinShotTimer = 0.0f;
     if (player.invulnTimer < 0.0f) player.invulnTimer = 0.0f;
     if (player.ultInvulnTimer < 0.0f) player.ultInvulnTimer = 0.0f;
+
+    // 大招就緒光圈計時器（每秒循環一次）
+    player.ultReadyColor = ultColor;
+    if (ultReady) {
+        player.ultReadyPulseTimer += realDt;
+    }
+    else {
+        player.ultReadyPulseTimer = 0.0f;
+    }
 
     // 4. 觸發 Phantom Dash（空白鍵）
     if (IsKeyPressed(KEY_SPACE) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
@@ -241,6 +255,19 @@ void DrawPlayer(const Player& player) {
     bool rapid = (player.rapidFireTimer > 0.0f);
     float t = static_cast<float>(GetTime());
 
+    // 0. 大招就緒提示：每一秒從玩家身邊向外擴散一層能量光圈
+    if (player.ultReadyPulseTimer > 0.0f) {
+        float phase = std::fmod(player.ultReadyPulseTimer, 1.0f);
+        float ringRadius = player.radius + 8.0f + phase * 42.0f;
+        float alpha = (1.0f - phase);
+        alpha *= alpha; // 柔和淡出
+
+        DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
+            ringRadius, Fade(player.ultReadyColor, alpha * 0.9f));
+        DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
+            ringRadius - 2.5f, Fade(GOLD, alpha * 0.65f));
+    }
+
     // 破盾衝擊波特效
     if (player.shieldBreakWaveTimer > 0.0f) {
         float progress = 1.0f - (player.shieldBreakWaveTimer / PLAYER_SHIELD_BREAK_WAVE_TIME);
@@ -284,7 +311,7 @@ void DrawPlayer(const Player& player) {
     DrawTriSafe(flameBaseL, flameBaseR, flameTip, Fade(flameOuter, 0.85f));
     DrawTriSafe(innerL, innerR, innerTip, WHITE);
 
-    // 4. 決定機體配色（閃白無敵／衝刺／正常）
+    // 4. 決定機體配色
     bool flashingWhite = (player.invulnTimer > 0.0f && static_cast<int>(player.invulnTimer * 18) % 2 == 0);
     Color wingColor = Color{ 32, 92, 195, 255 };
     Color bodyColor = Color{ 70, 165, 255, 255 };
@@ -303,7 +330,7 @@ void DrawPlayer(const Player& player) {
         canopyColor = SKYBLUE;
     }
 
-    // 5. 雙管強化副砲（撿到 2X 時在兩翼展開金色砲管）
+    // 5. 雙管強化副砲
     if (twin) {
         Vector2 lStart = LocalToWorld(player.pos, player.aimDir, -1.0f, -PLAYER_TWIN_OFFSET - 1.5f);
         Vector2 lEnd = LocalToWorld(player.pos, player.aimDir, 20.0f, -PLAYER_TWIN_OFFSET - 1.5f);
@@ -327,17 +354,14 @@ void DrawPlayer(const Player& player) {
     Vector2 rearR = LocalToWorld(player.pos, player.aimDir, -9.0f, 6.0f);
     Vector2 tail = LocalToWorld(player.pos, player.aimDir, -15.0f, 0.0f);
 
-    // 左右機翼
     DrawTriSafe(shoulderL, wingTipL, rearL, wingColor);
     DrawTriSafe(wingTipL, wingBackL, rearL, wingColor);
     DrawTriSafe(shoulderR, wingTipR, rearR, wingColor);
     DrawTriSafe(wingTipR, wingBackR, rearR, wingColor);
 
-    // 中央機身
     DrawTriSafe(nose, shoulderL, tail, bodyColor);
     DrawTriSafe(nose, shoulderR, tail, bodyColor);
 
-    // 機身輪廓發光線
     DrawLineEx(nose, shoulderL, 2.0f, trimColor);
     DrawLineEx(shoulderL, wingTipL, 2.0f, trimColor);
     DrawLineEx(wingTipL, wingBackL, 1.8f, trimColor);

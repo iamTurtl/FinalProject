@@ -14,7 +14,7 @@ struct Star {
     float radius;
     float twinklePhase;
     float twinkleSpeed;
-    int layer; // 0: 遠景微星, 1: 中景閃爍星, 2: 近景亮星塵
+    int layer;
     Color color;
 };
 
@@ -72,7 +72,6 @@ static void InitSpaceBackground(SpaceBackground& bg) {
         }
     }
 
-    // 4 團柔和星雲光暈
     bg.nebulae.push_back({ { 230.0f, 190.0f }, 280.0f, 5.5f,
                            Color{ 65, 35, 130, 52 }, Color{ 130, 25, 55, 62 } });
     bg.nebulae.push_back({ { 1030.0f, 260.0f }, 310.0f, 4.5f,
@@ -119,25 +118,21 @@ static void UpdateSpaceBackground(SpaceBackground& bg, float dt, bool bossPhase2
 }
 
 static void DrawSpaceBackground(const SpaceBackground& bg) {
-    // 深空垂直漸層
     Color topCol = LerpColorRGBA(Color{ 6, 9, 22, 255 }, Color{ 22, 6, 18, 255 }, bg.phase2Blend);
     Color botCol = LerpColorRGBA(Color{ 12, 18, 38, 255 }, Color{ 16, 10, 26, 255 }, bg.phase2Blend);
     DrawRectangleGradientV(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, topCol, botCol);
 
-    // 星雲光暈
     for (const auto& n : bg.nebulae) {
         Color c = LerpColorRGBA(n.normalColor, n.phase2Color, bg.phase2Blend);
         DrawCircleGradient(n.pos, n.radius, c, Color{ c.r, c.g, c.b, 0 });
     }
 
-    // 三層視差星空
     for (const auto& s : bg.stars) {
         float twinkle = 0.55f + 0.45f * std::sin(s.twinklePhase);
         float baseAlpha = (s.layer == 0) ? 0.38f : ((s.layer == 1) ? 0.68f : 0.92f);
         Color col = Fade(s.color, baseAlpha * twinkle);
 
         if (s.layer == 2) {
-            // 近景星塵帶微弱速度拖尾
             float trail = 4.0f + bg.phase2Blend * 5.0f;
             DrawLineEx({ s.pos.x, s.pos.y - trail }, s.pos, 1.4f, Fade(s.color, 0.35f * twinkle));
         }
@@ -476,6 +471,7 @@ int main() {
                 }
                 if (IsKeyPressed(KEY_F8)) {
                     RefillUltimateForTest(ult);
+                    player.ultInvulnTimer = 0.0f;
                 }
 
                 if (sandboxMode) {
@@ -543,8 +539,11 @@ int main() {
 
                 bool allowShooting = !wheelOpen && !IsUltimateChannelingLaser(ult);
                 bool allowUltCast = !wheelOpen;
+                bool ultReady = IsUltimateReady(ult);
+                Color ultColor = GetSelectedUltimateColor(ult);
 
-                UpdatePlayer(player, bullets, playerMoveDt, skillCdDt, playerRealDt, allowShooting);
+                UpdatePlayer(player, bullets, playerMoveDt, skillCdDt, playerRealDt,
+                    allowShooting, ultReady, ultColor);
                 UpdateUltimate(ult, player, bullets, enemies, pickups, score, ultActiveDt, skillCdDt, allowUltCast);
                 UpdateBullets(bullets, bulletDt);
                 UpdateEnemies(enemies, player.pos, bullets, enemyDt);
@@ -680,7 +679,6 @@ int main() {
             DrawUltimateEffects(ult, player);
             DrawPlayer(player);
 
-            // God Mode 角色金色無敵外環
             if (godMode) {
                 float pulse = 2.0f * std::sin(static_cast<float>(GetTime()) * 10.0f);
                 DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
@@ -691,8 +689,7 @@ int main() {
             DrawUltimateHUD(ult);
             DrawUltimateWheel(ult);
 
-            bool ultReady = (ult.energy >= ult.maxEnergy && ult.castCooldownTimer <= 0.0f);
-            DrawSciFiCrosshair(GetMousePosition(), ultReady);
+            DrawSciFiCrosshair(GetMousePosition(), IsUltimateReady(ult));
 
             if (state == GameState::PAUSED) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.55f));

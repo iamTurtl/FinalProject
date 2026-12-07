@@ -38,12 +38,17 @@ struct Player {
     float invulnTimer;
     float ultInvulnTimer;
 
+    // 大招就緒光圈計時器
+    float ultReadyPulseTimer;
+    Color ultReadyColor;
+
     std::vector<DashGhost> ghosts;
 };
 
 void InitPlayer(Player& player);
 void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
-    float moveDt, float skillCdDt, float realDt, bool allowShooting = true);
+    float moveDt, float skillCdDt, float realDt,
+    bool allowShooting = true, bool ultReady = false, Color ultColor = GOLD);
 void DrawPlayer(const Player& player);
 
 bool IsPlayerInvincible(const Player& player);
