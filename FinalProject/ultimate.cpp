@@ -59,7 +59,7 @@ Color GetSelectedUltimateColor(const UltimateSystem& ult) {
 }
 
 void AddUltimateEnergy(UltimateSystem& ult, float amount) {
-    if (IsUltimateActive(ult)) return; // 大招消耗期間不重複充能
+    if (IsUltimateActive(ult)) return;
     ult.energy += amount;
     if (ult.energy > ult.maxEnergy) ult.energy = ult.maxEnergy;
 }
@@ -135,14 +135,12 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
     int& score) {
     if (ult.selected == UltType::CHRONO_AEGIS) {
-        // 持續 4.5 秒：能量條在期間內漸減至 0，結束後才進 CD
         ult.chronoTimer = ULT_CHRONO_DURATION;
         if (player.ultInvulnTimer < ULT_CHRONO_DURATION) {
             player.ultInvulnTimer = ULT_CHRONO_DURATION;
         }
     }
     else if (ult.selected == UltType::NOVA_PULSE) {
-        // 瞬間清彈爆發：直接歸零並進 CD
         ult.energy = 0.0f;
         ult.castCooldownTimer = ULT_CAST_COOLDOWN;
 
@@ -152,7 +150,7 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
         ult.novaFlashTimer = 0.35f;
 
         for (auto& e : enemies) {
-            if (!e.active) continue;
+            if (!e.active || IsEnemyInvulnerable(e)) continue;
             float dx = e.pos.x - ult.novaOrigin.x;
             float dy = e.pos.y - ult.novaOrigin.y;
             float dist = std::sqrt(dx * dx + dy * dy);
@@ -167,9 +165,12 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
                 e.hp -= ULT_NOVA_DAMAGE;
                 e.hitFlashTimer = 0.14f;
                 if (e.hp <= 0) {
-                    e.active = false;
-                    score += e.scoreValue;
-                    if (e.type != EnemyType::BOSS) {
+                    if (e.type == EnemyType::BOSS) {
+                        e.hp = 0; // 交由 main.cpp 播放 Boss 連鎖爆炸演出
+                    }
+                    else {
+                        e.active = false;
+                        score += e.scoreValue;
                         MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
                     }
                 }
@@ -177,7 +178,6 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
         }
     }
     else if (ult.selected == UltType::AEGIS_RESTORE) {
-        // 補滿血盾並持續 4.0 秒無敵：能量條在無敵期間漸減至 0，結束後才進 CD
         player.hp = player.maxHp;
         player.shieldLayers = player.maxShieldLayers;
         ult.restoreTimer = ULT_RESTORE_INVULN;
@@ -188,7 +188,6 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
         ult.restoreOrigin = player.pos;
     }
     else if (ult.selected == UltType::HYPER_LASER) {
-        // 持續 2.2 秒穿透雷射：能量條在期間內漸減至 0，結束後才進 CD
         ult.laserTimer = ULT_LASER_DURATION;
         ult.laserTickTimer = 0.0f;
     }
@@ -197,7 +196,6 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
 void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
     int& score, float activeDt, float cdDt, bool allowCast) {
-    // 1. 冷卻倒數與被動回能
     if (ult.swapCooldownTimer > 0.0f) ult.swapCooldownTimer -= cdDt;
     if (ult.castCooldownTimer > 0.0f) ult.castCooldownTimer -= cdDt;
     if (ult.swapCooldownTimer < 0.0f) ult.swapCooldownTimer = 0.0f;
@@ -208,7 +206,6 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
         AddUltimateEnergy(ult, ULT_PASSIVE_REGEN * activeDt);
     }
 
-    // 2. 數字鍵 1–4 切換大招（大招發動消耗期間鎖定切換）
     if (!active && !ult.wheelOpen && ult.swapCooldownTimer <= 0.0f) {
         int requested = -1;
         if (IsKeyPressed(KEY_ONE)) requested = 0;
@@ -222,7 +219,6 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
         }
     }
 
-    // 3. 滑鼠右鍵或 E 施放大招
     bool wantCast = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_E);
     if (allowCast && wantCast && !ult.wheelOpen && IsUltimateReady(ult)) {
         CastSelectedUltimate(ult, player, enemies, pickups, score);
@@ -230,7 +226,6 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
 
     if (activeDt <= 0.0f) return;
 
-    // 4. 更新大招持續消耗與結束進 CD
     if (ult.chronoTimer > 0.0f) {
         ult.chronoTimer -= activeDt;
         if (ult.chronoTimer <= 0.0f) {
@@ -242,7 +237,6 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
 
     if (ult.restoreTimer > 0.0f) {
         ult.restoreTimer -= activeDt;
-        // 確保無敵秒數與能量條消耗完全同步
         if (player.ultInvulnTimer < ult.restoreTimer) {
             player.ultInvulnTimer = ult.restoreTimer;
         }
@@ -297,7 +291,7 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
             };
 
             for (auto& e : enemies) {
-                if (!e.active) continue;
+                if (!e.active || IsEnemyInvulnerable(e)) continue;
                 float dist = PointToSegmentDist(e.pos, start, end);
                 if (dist <= e.radius + ULT_LASER_HALF_WIDTH) {
                     if (e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
@@ -312,9 +306,12 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
                     e.hp -= ULT_LASER_TICK_DAMAGE;
                     e.hitFlashTimer = 0.07f;
                     if (e.hp <= 0) {
-                        e.active = false;
-                        score += e.scoreValue;
-                        if (e.type != EnemyType::BOSS) {
+                        if (e.type == EnemyType::BOSS) {
+                            e.hp = 0; // 交由 main.cpp 播放 Boss 連鎖爆炸演出
+                        }
+                        else {
+                            e.active = false;
+                            score += e.scoreValue;
                             MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
                         }
                     }
@@ -397,7 +394,6 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
     bool active = IsUltimateActive(ult);
     bool ready = IsUltimateReady(ult);
 
-    // 計算能量條比例與顏色（大招 1/3/4 期間依剩餘秒數漸減）
     float eRatio = ult.energy / ult.maxEnergy;
     Color barColor = ready ? GOLD : Color{ 95, 175, 255, 255 };
     const char* statusText = nullptr;
@@ -437,7 +433,6 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
 
     int stW = MeasureText(statusText, 12);
     Color textCol = (ready || active) ? BLACK : WHITE;
-    // 當能量條消耗到快見底時改用白字，避免在深灰底上看不清楚
     if (active && eRatio < 0.35f) textCol = WHITE;
     DrawText(statusText, startX + (totalW - stW) / 2, barY + 1, 12, textCol);
 
@@ -473,10 +468,10 @@ void DrawUltimateWheel(const UltimateSystem& ult) {
 
     const Vector2 c = ult.wheelCenter;
     const Vector2 offsets[4] = {
-        { 0.0f, -84.0f },  // 0: 上
-        { 112.0f, 0.0f },  // 1: 右
-        { 0.0f, 84.0f },   // 2: 下
-        { -112.0f, 0.0f }  // 3: 左
+        { 0.0f, -84.0f },
+        { 112.0f, 0.0f },
+        { 0.0f, 84.0f },
+        { -112.0f, 0.0f }
     };
     const char* titles[4] = { "CHRONO", "NOVA", "RESTORE", "LASER" };
     const char* subs[4] = { "Slow-Mo", "Clear Wave", "Heal+Invuln", "Pierce Beam" };

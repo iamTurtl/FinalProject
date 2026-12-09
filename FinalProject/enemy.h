@@ -24,7 +24,7 @@ struct Enemy {
 
     float shootTimer;
     float hitFlashTimer;
-    float animTime; // 隨敵人時間流速累計的動畫時鐘（與慢動作／暫停同步）
+    float animTime;
 
     // 擊退反彈狀態
     Vector2 knockbackVel;
@@ -45,6 +45,7 @@ struct Enemy {
     // Boss 專用狀態
     int bossPhase;
     int bossPattern;
+    float phase2TransitionTimer; // 進入第二階段的無敵強化動畫計時
     float patternTimer;
     float patternAngle;
     float visualAngle;
@@ -61,6 +62,7 @@ void SpawnEnemyAtEdge(std::vector<Enemy>& enemies, EnemyType type);
 void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos,
     float speed = CHASER_KNOCKBACK_SPEED,
     float duration = CHASER_KNOCKBACK_DURATION);
+bool IsEnemyInvulnerable(const Enemy& enemy);
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
 Enemy* FindActiveBoss(std::vector<Enemy>& enemies);
 const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies);

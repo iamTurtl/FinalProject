@@ -74,7 +74,6 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     }
 
     // 3. 更新冷卻與計時器
-    // 射擊間隔、Dash 冷卻與 Buff 倒數皆吃 skillCdDt（大招 1 開啟時同步變慢）
     if (player.fireTimer > 0.0f) player.fireTimer -= skillCdDt;
     if (player.dashCooldownTimer > 0.0f) player.dashCooldownTimer -= skillCdDt;
     if (player.rapidFireTimer > 0.0f) player.rapidFireTimer -= skillCdDt;
@@ -91,7 +90,6 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     if (player.invulnTimer < 0.0f) player.invulnTimer = 0.0f;
     if (player.ultInvulnTimer < 0.0f) player.ultInvulnTimer = 0.0f;
 
-    // 大招就緒光圈計時器（每秒循環一次）
     player.ultReadyColor = ultColor;
     if (ultReady) {
         player.ultReadyPulseTimer += realDt;
@@ -112,7 +110,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     if (player.isDashing) {
         player.pos.x += player.dashDir.x * DASH_SPEED * moveDt;
         player.pos.y += player.dashDir.y * DASH_SPEED * moveDt;
-        player.ghosts.push_back({ player.pos, player.aimDir, 0.65f });
+        player.ghosts.push_back({ player.pos, player.aimDir, 0.55f });
 
         player.dashTimer -= moveDt;
         if (player.dashTimer <= 0.0f) {
@@ -218,13 +216,11 @@ static void DrawPlayerOverheadBars(const Player& player) {
 
     DrawRectangle(bx - 2, topY - 2, barW + 4, totalH + 4, Fade(BLACK, 0.58f));
 
-    // 1. 護盾層數條
     DrawRectangle(bx, topY, barW, shieldH, Fade(DARKGRAY, 0.85f));
     if (player.shieldLayers > 0) {
         DrawRectangle(bx, topY, barW, shieldH, Color{ 90, 225, 255, 255 });
     }
 
-    // 2. 血量條
     int hpY = topY + shieldH + gap;
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     Color hpColor = (hpRatio > 0.5f) ? GREEN : ((hpRatio > 0.25f) ? YELLOW : RED);
@@ -233,7 +229,6 @@ static void DrawPlayerOverheadBars(const Player& player) {
         DrawRectangle(bx, hpY, static_cast<int>(barW * hpRatio), hpH, hpColor);
     }
 
-    // 3. Dash 冷卻條
     int dashY = hpY + hpH + gap;
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
@@ -255,12 +250,12 @@ void DrawPlayer(const Player& player) {
     bool rapid = (player.rapidFireTimer > 0.0f);
     float t = static_cast<float>(GetTime());
 
-    // 0. 大招就緒提示：每一秒從玩家身邊向外擴散一層能量光圈
+    // 0. 大招就緒光圈（每秒擴散一層）
     if (player.ultReadyPulseTimer > 0.0f) {
         float phase = std::fmod(player.ultReadyPulseTimer, 1.0f);
         float ringRadius = player.radius + 8.0f + phase * 42.0f;
         float alpha = (1.0f - phase);
-        alpha *= alpha; // 柔和淡出
+        alpha *= alpha;
 
         DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
             ringRadius, Fade(player.ultReadyColor, alpha * 0.9f));
@@ -284,10 +279,10 @@ void DrawPlayer(const Player& player) {
 
     // 1. 戰機輪廓衝刺殘影
     for (const auto& g : player.ghosts) {
-        DrawFighterSilhouette(g.pos, g.dir, Fade(SKYBLUE, g.alpha * 0.45f), Fade(WHITE, g.alpha * 0.7f));
+        DrawFighterSilhouette(g.pos, g.dir, Fade(SKYBLUE, g.alpha * 0.38f), Fade(WHITE, g.alpha * 0.55f));
     }
 
-    // 2. 大招無敵光環（Chrono / Restore）
+    // 2. 大招無敵光環
     if (player.ultInvulnTimer > 0.0f) {
         float pulse = 2.5f * std::sin(t * 14.0f);
         DrawCircleV(player.pos, player.radius + 17.0f + pulse, Fade(SKYBLUE, 0.22f));
@@ -297,21 +292,42 @@ void DrawPlayer(const Player& player) {
             player.radius + 12.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
     }
 
-    // 3. 尾端推進火焰
-    float flicker = 4.0f * std::sin(t * 48.0f);
-    float flameLen = (player.isDashing ? 34.0f : 23.0f) + flicker;
-    Vector2 flameBaseL = LocalToWorld(player.pos, player.aimDir, -13.0f, -5.0f);
-    Vector2 flameBaseR = LocalToWorld(player.pos, player.aimDir, -13.0f, 5.0f);
-    Vector2 flameTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen, 0.0f);
-    Vector2 innerL = LocalToWorld(player.pos, player.aimDir, -13.0f, -2.5f);
-    Vector2 innerR = LocalToWorld(player.pos, player.aimDir, -13.0f, 2.5f);
-    Vector2 innerTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen * 0.55f, 0.0f);
+    // 3. 推進火焰：衝刺時改沿 dashDir 反方向噴出全方位矢量推進光束與速度線
+    if (player.isDashing) {
+        Vector2 dDir = player.dashDir;
+        Vector2 jetL = LocalToWorld(player.pos, dDir, -8.0f, -8.5f);
+        Vector2 jetR = LocalToWorld(player.pos, dDir, -8.0f, 8.5f);
+        Vector2 jetTip = LocalToWorld(player.pos, dDir, -56.0f, 0.0f);
+        Vector2 coreL = LocalToWorld(player.pos, dDir, -8.0f, -3.5f);
+        Vector2 coreR = LocalToWorld(player.pos, dDir, -8.0f, 3.5f);
+        Vector2 coreTip = LocalToWorld(player.pos, dDir, -36.0f, 0.0f);
 
-    Color flameOuter = twin ? ORANGE : (rapid ? YELLOW : Color{ 45, 195, 255, 255 });
-    DrawTriSafe(flameBaseL, flameBaseR, flameTip, Fade(flameOuter, 0.85f));
-    DrawTriSafe(innerL, innerR, innerTip, WHITE);
+        DrawTriSafe(jetL, jetR, jetTip, Fade(Color{ 80, 225, 255, 255 }, 0.78f));
+        DrawTriSafe(coreL, coreR, coreTip, WHITE);
 
-    // 4. 決定機體配色
+        // 兩側流線速度條
+        for (int s = -1; s <= 1; s += 2) {
+            Vector2 sStart = LocalToWorld(player.pos, dDir, 8.0f, s * 14.0f);
+            Vector2 sEnd = LocalToWorld(player.pos, dDir, -38.0f, s * 14.0f);
+            DrawLineEx(sStart, sEnd, 2.0f, Fade(WHITE, 0.75f));
+        }
+    }
+    else {
+        float flicker = 4.0f * std::sin(t * 48.0f);
+        float flameLen = 22.0f + flicker;
+        Vector2 flameBaseL = LocalToWorld(player.pos, player.aimDir, -13.0f, -5.0f);
+        Vector2 flameBaseR = LocalToWorld(player.pos, player.aimDir, -13.0f, 5.0f);
+        Vector2 flameTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen, 0.0f);
+        Vector2 innerL = LocalToWorld(player.pos, player.aimDir, -13.0f, -2.5f);
+        Vector2 innerR = LocalToWorld(player.pos, player.aimDir, -13.0f, 2.5f);
+        Vector2 innerTip = LocalToWorld(player.pos, player.aimDir, -13.0f - flameLen * 0.55f, 0.0f);
+
+        Color flameOuter = twin ? ORANGE : (rapid ? YELLOW : Color{ 45, 195, 255, 255 });
+        DrawTriSafe(flameBaseL, flameBaseR, flameTip, Fade(flameOuter, 0.85f));
+        DrawTriSafe(innerL, innerR, innerTip, WHITE);
+    }
+
+    // 4. 機體配色
     bool flashingWhite = (player.invulnTimer > 0.0f && static_cast<int>(player.invulnTimer * 18) % 2 == 0);
     Color wingColor = Color{ 32, 92, 195, 255 };
     Color bodyColor = Color{ 70, 165, 255, 255 };
@@ -374,7 +390,6 @@ void DrawPlayer(const Player& player) {
     DrawLineEx(wingBackR, rearR, 1.8f, trimColor);
     DrawLineEx(rearR, tail, 1.8f, trimColor);
 
-    // 駕駛艙菱形玻璃
     Vector2 cockF = LocalToWorld(player.pos, player.aimDir, 10.0f, 0.0f);
     Vector2 cockL = LocalToWorld(player.pos, player.aimDir, 1.0f, -3.8f);
     Vector2 cockR = LocalToWorld(player.pos, player.aimDir, 1.0f, 3.8f);

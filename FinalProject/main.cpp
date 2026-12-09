@@ -71,18 +71,11 @@ static void SpawnParticles(std::vector<Particle>& particles, Vector2 pos, int co
 }
 
 static void SpawnEnemyDeathParticles(std::vector<Particle>& particles, ScreenShake& shake, const Enemy& e) {
-    if (e.type == EnemyType::BOSS) {
-        SpawnParticles(particles, e.pos, 90, 120.0f, 520.0f, 4.0f, 10.0f, 0.6f, 1.25f, GOLD);
-        SpawnParticles(particles, e.pos, 55, 90.0f, 380.0f, 4.0f, 8.5f, 0.5f, 1.0f, MAGENTA);
-        TriggerShake(shake, 13.0f, 0.5f);
-    }
-    else {
-        Color boomCol = (e.type == EnemyType::CHASER) ? RED
-            : ((e.type == EnemyType::SNIPER) ? MAGENTA : ORANGE);
-        SpawnParticles(particles, e.pos, 22, 80.0f, 310.0f, 3.0f, 6.2f, 0.28f, 0.58f, boomCol);
-        SpawnParticles(particles, e.pos, 8, 50.0f, 170.0f, 2.0f, 4.0f, 0.18f, 0.38f, GOLD);
-        TriggerShake(shake, 3.8f, 0.14f);
-    }
+    Color boomCol = (e.type == EnemyType::CHASER) ? RED
+        : ((e.type == EnemyType::SNIPER) ? MAGENTA : ORANGE);
+    SpawnParticles(particles, e.pos, 22, 80.0f, 310.0f, 3.0f, 6.2f, 0.28f, 0.58f, boomCol);
+    SpawnParticles(particles, e.pos, 8, 50.0f, 170.0f, 2.0f, 4.0f, 0.18f, 0.38f, GOLD);
+    TriggerShake(shake, 3.8f, 0.14f);
 }
 
 static void UpdateParticles(std::vector<Particle>& particles, float dt) {
@@ -258,7 +251,7 @@ static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
 }
 
 // ============================================================
-// 3. 競技場與召喚管理
+// 3. 競技場與死亡演出狀態
 // ============================================================
 struct ArenaManager {
     float summonTimer = 0.0f;
@@ -267,6 +260,14 @@ struct ArenaManager {
     float bannerTimer = 0.0f;
     const char* bannerText = nullptr;
     Color bannerColor = WHITE;
+
+    // Boss 與玩家專屬擊殺演出狀態
+    bool bossDying = false;
+    float bossDeathTimer = 0.0f;
+    float bossExplosionTick = 0.0f;
+
+    bool playerDying = false;
+    float playerDeathTimer = 0.0f;
 };
 
 static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& bullets,
@@ -286,6 +287,11 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     arena.summonTimer = 2.8f;
     arena.phase2Announced = false;
     arena.nextBossDropHp = BOSS_MAX_HP - BOSS_DROP_HP_STEP;
+    arena.bossDying = false;
+    arena.bossDeathTimer = 0.0f;
+    arena.bossExplosionTick = 0.0f;
+    arena.playerDying = false;
+    arena.playerDeathTimer = 0.0f;
 
     if (sandboxMode) {
         RefillUltimateForTest(ult);
@@ -348,30 +354,28 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
 
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     std::vector<Pickup>& pickups, std::vector<Particle>& particles,
-    ScreenShake& shake, GameState& state,
-    bool sandboxMode, float dt) {
+    ScreenShake& shake, bool sandboxMode, float dt) {
     if (arena.bannerTimer > 0.0f) {
         arena.bannerTimer -= dt;
     }
 
-    if (sandboxMode) {
-        const Enemy* boss = FindActiveBoss(enemies);
-        if (boss != nullptr && boss->bossPhase == 2 && !arena.phase2Announced) {
-            arena.phase2Announced = true;
-            arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
-            arena.bannerColor = RED;
-            arena.bannerTimer = 2.2f;
-            SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
-            TriggerShake(shake, 9.5f, 0.32f);
-        }
-        return;
-    }
+    if (arena.bossDying || arena.playerDying) return;
 
     const Enemy* boss = FindActiveBoss(enemies);
-    if (boss == nullptr) {
-        state = GameState::WIN;
-        return;
+    if (boss == nullptr) return;
+
+    if (boss->bossPhase == 2 && !arena.phase2Announced) {
+        arena.phase2Announced = true;
+        arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
+        arena.bannerColor = RED;
+        arena.bannerTimer = 2.5f;
+        arena.summonTimer = 2.2f;
+        SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
+        SpawnParticles(particles, boss->pos, 26, 100.0f, 340.0f, 3.0f, 6.5f, 0.35f, 0.70f, GOLD);
+        TriggerShake(shake, 9.5f, 0.35f);
     }
+
+    if (sandboxMode) return;
 
     while (boss->hp <= arena.nextBossDropHp && arena.nextBossDropHp > 0) {
         Vector2 dropPos = {
@@ -383,16 +387,6 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     }
 
     float hpRatio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
-    if (boss->bossPhase == 2 && !arena.phase2Announced) {
-        arena.phase2Announced = true;
-        arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
-        arena.bannerColor = RED;
-        arena.bannerTimer = 2.5f;
-        arena.summonTimer = 1.5f;
-        SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
-        TriggerShake(shake, 9.5f, 0.32f);
-    }
-
     arena.summonTimer -= dt;
     if (arena.summonTimer <= 0.0f) {
         if (CountActiveMinions(enemies) < 5) {
@@ -427,14 +421,12 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
 static void DrawHUD(const Player& player, const ArenaManager& arena,
     const std::vector<Enemy>& enemies, int score,
     bool magnetAssist, bool sandboxMode, bool godMode) {
-    // 血條
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
     DrawRectangleLines(20, 20, 220, 20, WHITE);
     DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 23, 15, BLACK);
 
-    // 1 層護盾狀態條
     DrawRectangle(20, 48, 220, 16, DARKGRAY);
     if (player.shieldLayers > 0) {
         DrawRectangle(20, 48, 220, 16, Color{ 90, 225, 255, 255 });
@@ -443,7 +435,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawText(player.shieldLayers > 0 ? "SHIELD LAYER: 1/1 [ACTIVE]" : "SHIELD LAYER: 0/1 [BROKEN]",
         28, 50, 12, player.shieldLayers > 0 ? BLACK : LIGHTGRAY);
 
-    // Dash 冷卻條
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
     if (dashReady > 1.0f) dashReady = 1.0f;
@@ -452,7 +443,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawRectangleLines(20, 72, 220, 14, WHITE);
     DrawText((dashReady >= 1.0f) ? "DASH READY [SPACE]" : "DASH RECHARGING...", 28, 73, 12, BLACK);
 
-    // 限時道具 Buff 狀態條
     int buffY = 94;
     if (player.twinShotTimer > 0.0f) {
         float r = player.twinShotTimer / PICKUP_BUFF_DURATION;
@@ -470,7 +460,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
     }
 
-    // 右上角分數、模式與無敵標籤
     DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 235, 20, 24, WHITE);
     if (sandboxMode) {
         DrawText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
@@ -486,7 +475,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText("GOD MODE [F2]: ON", SCREEN_WIDTH - 222, 77, 15, GOLD);
     }
 
-    // Boss 頂部大血條
     const Enemy* boss = FindActiveBoss(enemies);
     if (boss != nullptr) {
         int barW = 540;
@@ -506,14 +494,12 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(bossLabel, bx + 12, by + 4, 15, WHITE);
     }
 
-    // 階段切換橫幅
     if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
         int fontSize = 34;
         int textW = MeasureText(arena.bannerText, fontSize);
         DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 265, fontSize, Fade(arena.bannerColor, 0.92f));
     }
 
-    // 展示快捷鍵清單（維持原有 F1~F9 不變）
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 205;
@@ -585,8 +571,60 @@ int main() {
             if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PAUSED;
             }
+            else if (arena.bossDying) {
+                // === Boss 死亡連鎖爆炸演出 ===
+                UpdateSpaceBackground(spaceBg, dt * 0.3f, true);
+                UpdateParticles(particles, dt);
+
+                arena.bossDeathTimer -= dt;
+                arena.bossExplosionTick -= dt;
+                if (arena.bossExplosionTick <= 0.0f) {
+                    arena.bossExplosionTick = 0.22f;
+                    Vector2 blastPos = {
+                        BOSS_POS_X + static_cast<float>(GetRandomValue(-85, 85)),
+                        BOSS_POS_Y + static_cast<float>(GetRandomValue(-70, 70))
+                    };
+                    Color blastCol = (GetRandomValue(0, 1) == 0) ? GOLD : ORANGE;
+                    SpawnParticles(particles, blastPos, 28, 90.0f, 360.0f, 4.0f, 9.0f, 0.35f, 0.75f, blastCol);
+                    SpawnParticles(particles, blastPos, 14, 60.0f, 240.0f, 3.0f, 6.5f, 0.25f, 0.55f, WHITE);
+                    TriggerShake(shake, 8.5f, 0.22f);
+                }
+
+                if (arena.bossDeathTimer <= 0.0f) {
+                    Enemy* boss = FindActiveBoss(enemies);
+                    if (boss != nullptr) {
+                        boss->active = false;
+                        score += boss->scoreValue;
+                    }
+                    enemies.clear();
+
+                    // 終結大爆炸
+                    SpawnParticles(particles, { BOSS_POS_X, BOSS_POS_Y }, 110, 120.0f, 560.0f, 4.5f, 11.0f, 0.65f, 1.35f, GOLD);
+                    SpawnParticles(particles, { BOSS_POS_X, BOSS_POS_Y }, 70, 90.0f, 420.0f, 4.0f, 9.5f, 0.55f, 1.15f, MAGENTA);
+                    SpawnParticles(particles, { BOSS_POS_X, BOSS_POS_Y }, 45, 80.0f, 320.0f, 3.5f, 8.0f, 0.45f, 0.95f, WHITE);
+                    TriggerShake(shake, 16.0f, 0.6f);
+
+                    arena.bossDying = false;
+                    if (!sandboxMode) {
+                        state = GameState::WIN;
+                    }
+                }
+            }
+            else if (arena.playerDying) {
+                // === 玩家死亡大型爆炸與消失演出 ===
+                UpdateSpaceBackground(spaceBg, dt * 0.25f, false);
+                UpdateParticles(particles, dt);
+                UpdateBullets(bullets, dt * 0.25f);
+                UpdateEnemies(enemies, player.pos, bullets, dt * 0.25f);
+
+                arena.playerDeathTimer -= dt;
+                if (arena.playerDeathTimer <= 0.0f) {
+                    arena.playerDying = false;
+                    state = GameState::GAME_OVER;
+                }
+            }
             else {
-                // 通用展示快捷鍵
+                // === 正常戰鬥更新 ===
                 if (IsKeyPressed(KEY_F2)) {
                     godMode = !godMode;
                 }
@@ -641,7 +679,6 @@ int main() {
                     }
                 }
 
-                // Shift 輪盤與時間流速計算
                 UpdateUltimateWheelInput(ult);
                 bool wheelOpen = IsUltimateWheelOpen(ult);
 
@@ -675,7 +712,6 @@ int main() {
                     SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.2f, 4.5f, 0.18f, 0.38f, SKYBLUE);
                 }
 
-                // 紀錄大招更新前的敵人存活狀態，讓 Nova / Laser 擊殺也有爆炸粒子
                 std::vector<bool> enemyAliveBeforeUlt(enemies.size(), false);
                 for (size_t i = 0; i < enemies.size(); ++i) {
                     enemyAliveBeforeUlt[i] = enemies[i].active;
@@ -694,7 +730,7 @@ int main() {
                 }
 
                 for (size_t i = 0; i < enemies.size(); ++i) {
-                    if (enemyAliveBeforeUlt[i] && !enemies[i].active) {
+                    if (enemyAliveBeforeUlt[i] && !enemies[i].active && enemies[i].type != EnemyType::BOSS) {
                         SpawnEnemyDeathParticles(particles, shake, enemies[i]);
                     }
                 }
@@ -702,7 +738,6 @@ int main() {
                 UpdateBullets(bullets, bulletDt);
                 UpdateEnemies(enemies, player.pos, bullets, enemyDt);
 
-                // 偵測撿到道具產生金光粒子
                 int activePickupsBefore = 0;
                 for (const auto& p : pickups) {
                     if (p.active && p.lifeTimer > pickupDt) ++activePickupsBefore;
@@ -712,7 +747,7 @@ int main() {
                     SpawnParticles(particles, player.pos, 14, 80.0f, 230.0f, 2.5f, 4.8f, 0.22f, 0.44f, GOLD);
                 }
 
-                UpdateArena(arena, enemies, pickups, particles, shake, state, sandboxMode, arenaDt);
+                UpdateArena(arena, enemies, pickups, particles, shake, sandboxMode, arenaDt);
 
                 // 碰撞判定：玩家子彈 vs 敵人
                 for (auto& b : bullets) {
@@ -731,16 +766,25 @@ int main() {
 
                         if (CheckCollisionCircles(b.pos, b.radius, e.pos, e.radius)) {
                             b.active = false;
+                            // Boss 二階無敵強化動畫期間彈開子彈並冒金火花
+                            if (IsEnemyInvulnerable(e)) {
+                                SpawnParticles(particles, b.pos, 6, 80.0f, 220.0f, 2.0f, 4.0f, 0.14f, 0.28f, GOLD);
+                                break;
+                            }
+
                             e.hp -= b.damage;
                             e.hitFlashTimer = 0.08f;
                             AddUltimateEnergy(ult, ULT_ENERGY_ON_HIT);
                             SpawnParticles(particles, b.pos, 5, 60.0f, 180.0f, 2.0f, 3.6f, 0.14f, 0.26f, b.color);
 
                             if (e.hp <= 0) {
-                                e.active = false;
-                                score += e.scoreValue;
-                                SpawnEnemyDeathParticles(particles, shake, e);
-                                if (e.type != EnemyType::BOSS) {
+                                if (e.type == EnemyType::BOSS) {
+                                    e.hp = 0; // 由下方統一觸發 Boss 連鎖爆炸演出
+                                }
+                                else {
+                                    e.active = false;
+                                    score += e.scoreValue;
+                                    SpawnEnemyDeathParticles(particles, shake, e);
                                     AddUltimateEnergy(ult, ULT_ENERGY_ON_KILL);
                                     MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
                                 }
@@ -750,8 +794,32 @@ int main() {
                     }
                 }
 
+                // 檢查 Boss 是否歸零 → 啟動全體子彈無效化＋連鎖大爆炸演出
+                Enemy* boss = FindActiveBoss(enemies);
+                if (boss != nullptr && boss->hp <= 0 && !arena.bossDying) {
+                    arena.bossDying = true;
+                    arena.bossDeathTimer = 2.4f;
+                    arena.bossExplosionTick = 0.0f;
+
+                    // 全體子彈無效化並化為消散光點
+                    for (const auto& b : bullets) {
+                        if (b.active) {
+                            SpawnParticles(particles, b.pos, 3, 40.0f, 130.0f, 2.0f, 3.8f, 0.2f, 0.42f, b.color);
+                        }
+                    }
+                    bullets.clear();
+
+                    // 清除場上小怪並爆破
+                    for (auto& e : enemies) {
+                        if (e.active && e.type != EnemyType::BOSS) {
+                            SpawnEnemyDeathParticles(particles, shake, e);
+                            e.active = false;
+                        }
+                    }
+                }
+
                 // 碰撞判定：敵人子彈 vs 玩家
-                if (!godMode && !IsPlayerInvincible(player)) {
+                if (!arena.bossDying && !godMode && !IsPlayerInvincible(player)) {
                     for (auto& b : bullets) {
                         if (!b.active || b.fromPlayer) continue;
                         if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
@@ -768,26 +836,28 @@ int main() {
                     }
                 }
 
-                // 碰撞判定：敵人本體 vs 玩家
-                for (auto& e : enemies) {
-                    if (!e.active) continue;
-                    if (CheckCollisionCircles(player.pos, player.radius, e.pos, e.radius)) {
-                        if (!player.isDashing) {
-                            if (godMode) {
-                                if (e.type == EnemyType::CHASER) {
-                                    ApplyEnemyKnockback(e, player.pos);
-                                }
-                            }
-                            else {
-                                bool shieldBroke = DamagePlayer(player, e.contactDamage);
-                                if (shieldBroke) {
-                                    TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
-                                }
-                                else {
-                                    SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.5f, 4.8f, 0.20f, 0.42f, RED);
-                                    TriggerShake(shake, 5.5f, 0.18f);
+                // 碰撞判定：敵人本體 vs 玩家（受傷無敵幀期間不觸發震動與閃光特效）
+                if (!arena.bossDying) {
+                    for (auto& e : enemies) {
+                        if (!e.active) continue;
+                        if (CheckCollisionCircles(player.pos, player.radius, e.pos, e.radius)) {
+                            if (!player.isDashing) {
+                                if (godMode) {
                                     if (e.type == EnemyType::CHASER) {
                                         ApplyEnemyKnockback(e, player.pos);
+                                    }
+                                }
+                                else if (!IsPlayerInvincible(player)) {
+                                    bool shieldBroke = DamagePlayer(player, e.contactDamage);
+                                    if (shieldBroke) {
+                                        TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
+                                    }
+                                    else {
+                                        SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.5f, 4.8f, 0.20f, 0.42f, RED);
+                                        TriggerShake(shake, 5.5f, 0.18f);
+                                        if (e.type == EnemyType::CHASER) {
+                                            ApplyEnemyKnockback(e, player.pos);
+                                        }
                                     }
                                 }
                             }
@@ -797,10 +867,14 @@ int main() {
 
                 UpdateParticles(particles, dt * totalSlow);
 
-                if (player.hp <= 0) {
-                    SpawnParticles(particles, player.pos, 45, 100.0f, 360.0f, 3.5f, 7.2f, 0.4f, 0.8f, SKYBLUE);
-                    TriggerShake(shake, 10.5f, 0.38f);
-                    state = GameState::GAME_OVER;
+                // 檢查玩家是否陣亡 → 啟動大型爆炸與消失演出
+                if (player.hp <= 0 && !arena.playerDying) {
+                    arena.playerDying = true;
+                    arena.playerDeathTimer = 1.4f;
+                    SpawnParticles(particles, player.pos, 75, 110.0f, 460.0f, 4.0f, 9.5f, 0.5f, 1.15f, SKYBLUE);
+                    SpawnParticles(particles, player.pos, 45, 80.0f, 340.0f, 3.5f, 8.0f, 0.4f, 0.95f, ORANGE);
+                    SpawnParticles(particles, player.pos, 30, 60.0f, 240.0f, 3.0f, 6.5f, 0.3f, 0.75f, WHITE);
+                    TriggerShake(shake, 13.5f, 0.48f);
                 }
             }
         }
@@ -869,10 +943,12 @@ int main() {
             DrawEnemies(enemies);
             DrawBullets(bullets);
             DrawParticles(particles);
-            DrawUltimateEffects(ult, player);
-            DrawPlayer(player);
+            if (!arena.playerDying) {
+                DrawUltimateEffects(ult, player);
+                DrawPlayer(player);
+            }
 
-            if (godMode) {
+            if (godMode && !arena.playerDying) {
                 float pulse = 2.0f * std::sin(static_cast<float>(GetTime()) * 10.0f);
                 DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
                     player.radius + 14.0f + pulse, GOLD);

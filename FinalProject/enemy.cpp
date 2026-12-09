@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 
+static constexpr float BOSS_PHASE2_TRANSITION_DURATION = 1.8f;
+
 static Vector2 NormalizeVec(Vector2 v) {
     float len = std::sqrt(v.x * v.x + v.y * v.y);
     if (len < 0.0001f) return { 0.0f, 1.0f };
@@ -47,6 +49,7 @@ static Enemy MakeBaseEnemy(EnemyType type, Vector2 pos) {
     e.pos = pos;
     e.facingDir = { 0.0f, 1.0f };
     e.animTime = 0.0f;
+    e.phase2TransitionTimer = 0.0f;
     e.active = true;
     return e;
 }
@@ -82,7 +85,7 @@ void SpawnBossGuard(std::vector<Enemy>& enemies) {
         }
     }
 
-    float startAngle = (existingGuards % 2 == 0) ? (PI * 0.5f - 0.55f) : (PI * 0.5f + 0.55f);
+    float startAngle = (existingGuards % 2 == 0) ? (PI * 0.5f - 0.35f) : (PI * 0.5f + 0.35f);
     float startRadius = BOSS_RADIUS + 14.0f;
     Vector2 startPos = {
         BOSS_POS_X + std::cos(startAngle) * startRadius,
@@ -115,6 +118,7 @@ void SpawnBoss(std::vector<Enemy>& enemies) {
     e.scoreValue = BOSS_SCORE;
     e.bossPhase = 1;
     e.bossPattern = 0;
+    e.phase2TransitionTimer = 0.0f;
     e.shootTimer = 1.2f;
     e.patternTimer = BOSS_PATTERN_DURATION;
     e.patternAngle = 0.0f;
@@ -166,6 +170,10 @@ void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos, float speed, float durat
         enemy.aimLocked = false;
         enemy.shootTimer = 1.2f;
     }
+}
+
+bool IsEnemyInvulnerable(const Enemy& enemy) {
+    return (enemy.type == EnemyType::BOSS && (enemy.phase2TransitionTimer > 0.0f || enemy.hp <= 0));
 }
 
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
@@ -274,10 +282,25 @@ static void UpdateSniper(Enemy& e, const Vector2& playerPos, std::vector<Bullet>
 }
 
 static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& bullets, float dt) {
+    // 瀕死演出期間（hp <= 0）停止開火，僅維持震顫旋轉
+    if (e.hp <= 0) {
+        e.visualAngle += 18.0f * dt;
+        return;
+    }
+
     bool phase2 = (e.hp <= e.maxHp / 2);
     if (phase2 && e.bossPhase == 1) {
         e.bossPhase = 2;
-        e.shootTimer = 0.7f;
+        e.phase2TransitionTimer = BOSS_PHASE2_TRANSITION_DURATION;
+        e.shootTimer = 0.5f;
+    }
+
+    // 二階轉場無敵強化動畫期間：高速旋轉聚能、暫停射擊
+    if (e.phase2TransitionTimer > 0.0f) {
+        e.phase2TransitionTimer -= dt;
+        if (e.phase2TransitionTimer < 0.0f) e.phase2TransitionTimer = 0.0f;
+        e.visualAngle += 190.0f * dt;
+        return;
     }
 
     e.visualAngle += (phase2 ? 44.0f : 22.0f) * dt;
@@ -372,7 +395,7 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
     for (auto& e : enemies) {
         if (!e.active) continue;
 
-        e.animTime += dt; // 與慢動作及暫停完全同步
+        e.animTime += dt;
 
         if (e.hitFlashTimer > 0.0f) e.hitFlashTimer -= dt;
         if (e.shieldFlashTimer > 0.0f) e.shieldFlashTimer -= dt;
@@ -392,12 +415,13 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
             UpdateSniper(e, playerPos, bullets, dt);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
+            // 收緊雙護衛隊形間距（±0.21 弧度），讓兩面弧形護盾在中央無縫銜接
             float slotOffset = 0.0f;
             if (totalGuards == 2) {
-                slotOffset = (guardIndex == 0) ? -0.44f : 0.44f;
+                slotOffset = (guardIndex == 0) ? -0.21f : 0.21f;
             }
             else if (totalGuards >= 3) {
-                float step = 0.55f;
+                float step = 0.36f;
                 slotOffset = (guardIndex - (totalGuards - 1) * 0.5f) * step;
             }
             ++guardIndex;
@@ -509,7 +533,6 @@ static void DrawShieldArc(const Enemy& e) {
 }
 
 static void DrawChaserModel(const Enemy& e) {
-    // 撞擊擊退時保持原朝向單純往後彈，不再旋轉翻滾
     Vector2 dir = e.facingDir;
 
     bool hit = (e.hitFlashTimer > 0.0f);
@@ -517,14 +540,12 @@ static void DrawChaserModel(const Enemy& e) {
     Color bodyCol = hit ? WHITE : Color{ 235, 50, 65, 255 };
     Color edgeCol = hit ? SKYBLUE : Color{ 255, 130, 110, 255 };
 
-    // 尾部噴焰
     float flame = 12.0f + 3.5f * std::sin(e.animTime * 36.0f + e.pos.x * 0.1f);
     Vector2 fL = LocalToWorld(e.pos, dir, -7.0f, -4.5f);
     Vector2 fR = LocalToWorld(e.pos, dir, -7.0f, 4.5f);
     Vector2 fTip = LocalToWorld(e.pos, dir, -7.0f - flame, 0.0f);
     DrawTriSafe(fL, fR, fTip, Fade(ORANGE, 0.85f));
 
-    // 箭矢主體與掠翼
     Vector2 nose = LocalToWorld(e.pos, dir, 21.0f, 0.0f);
     Vector2 wingL = LocalToWorld(e.pos, dir, -14.0f, -18.0f);
     Vector2 wingR = LocalToWorld(e.pos, dir, -14.0f, 18.0f);
@@ -675,7 +696,9 @@ static void DrawGuardModel(const Enemy& e, bool bossAlive) {
 
 static void DrawBossModel(const Enemy& e) {
     bool phase2 = (e.bossPhase == 2);
-    bool hit = (e.hitFlashTimer > 0.0f);
+    bool transitioning = (e.phase2TransitionTimer > 0.0f);
+    bool dying = (e.hp <= 0);
+    bool hit = (e.hitFlashTimer > 0.0f) || (dying && static_cast<int>(e.animTime * 22.0f) % 2 == 0);
     float t = e.animTime;
     float scale = e.radius / 74.0f;
 
@@ -689,7 +712,7 @@ static void DrawBossModel(const Enemy& e) {
         Fade(auraCol, phase2 ? 0.34f : 0.24f),
         Fade(auraCol, 0.0f));
 
-    // 2. 左右兩側非受擊背景機翼（刻意壓暗、不閃白，突顯中央可受擊核心）
+    // 2. 左右兩側非受擊背景機翼（壓暗不閃白）
     Color wingDark = phase2 ? Color{ 28, 13, 22, 225 } : Color{ 18, 17, 34, 225 };
     Color wingMid = phase2 ? Color{ 44, 18, 30, 230 } : Color{ 28, 25, 48, 230 };
     Color wingRim = Fade(rimCol, 0.28f);
@@ -711,7 +734,6 @@ static void DrawBossModel(const Enemy& e) {
         DrawLineEx(w3, w4, 1.8f, Fade(wingRim, 0.75f));
         DrawLineEx(w4, w5, 1.8f, Fade(wingRim, 0.75f));
 
-        // 微弱暗色導光條與信標
         Vector2 stripA = { e.pos.x + sx * 88.0f,  e.pos.y - 10.0f * scale };
         Vector2 stripB = { e.pos.x + sx * 146.0f, e.pos.y - 4.0f * scale };
         DrawLineEx(stripA, stripB, 3.0f, Fade(accent, 0.26f));
@@ -720,14 +742,13 @@ static void DrawBossModel(const Enemy& e) {
         DrawCircleV({ e.pos.x + sx * 166.0f, e.pos.y + 4.0f * scale }, 4.2f, Fade(accent, 0.35f * blink));
     }
 
-    // 3. 中央八角要塞主體（實際受擊區域，色調飽滿且受擊閃白）
+    // 3. 中央八角要塞主體
     Color outerColor = hit ? WHITE : (phase2 ? Color{ 175, 24, 56, 255 } : Color{ 96, 32, 130, 255 });
     Color midColor = hit ? WHITE : (phase2 ? Color{ 105, 16, 36, 255 } : Color{ 54, 22, 86, 255 });
 
     DrawPoly(e.pos, 8, e.radius, e.visualAngle, outerColor);
     DrawPolyLinesEx(e.pos, 8, e.radius, e.visualAngle, 4.2f, rimCol);
 
-    // 外環 8 條裝甲輻條與砲口節點
     for (int i = 0; i < 8; ++i) {
         float a = (e.visualAngle + i * 45.0f) * DEG2RAD;
         Vector2 pIn = { e.pos.x + std::cos(a) * (e.radius * 0.52f), e.pos.y + std::sin(a) * (e.radius * 0.52f) };
@@ -747,8 +768,8 @@ static void DrawBossModel(const Enemy& e) {
     DrawCircleV(e.pos, coreR * 0.52f, phase2 ? YELLOW : WHITE);
     DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), coreR, WHITE);
 
-    // 6. 第二階段高壓電弧（吃 e.animTime，開慢動作會同步放慢）
-    if (phase2) {
+    // 6. 第二階段高壓電弧
+    if (phase2 && !dying) {
         for (int i = 0; i < 4; ++i) {
             float baseA = t * 3.8f + i * (PI * 0.5f);
             float jitter = 0.25f * std::sin(t * 27.0f + i * 2.1f);
@@ -761,6 +782,32 @@ static void DrawBossModel(const Enemy& e) {
             DrawLineEx(p0, p1, 2.6f, GOLD);
             DrawLineEx(p1, p2, 2.2f, WHITE);
         }
+    }
+
+    // 7. 二階無敵強化動畫（向內收縮的赤金聚能環＋無敵護罩）
+    if (transitioning) {
+        float progress = 1.0f - (e.phase2TransitionTimer / BOSS_PHASE2_TRANSITION_DURATION);
+        float shieldPulse = 4.0f * std::sin(t * 24.0f);
+
+        // 半透明赤金無敵能量罩
+        DrawCircleV(e.pos, e.radius + 18.0f + shieldPulse, Fade(GOLD, 0.16f));
+        DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y),
+            e.radius + 18.0f + shieldPulse, GOLD);
+        DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y),
+            e.radius + 14.0f + shieldPulse * 0.5f, WHITE);
+
+        // 三道向內收縮的蓄能光環
+        for (int i = 0; i < 3; ++i) {
+            float p = std::fmod(progress * 2.5f + i / 3.0f, 1.0f);
+            float ringR = (e.radius + 95.0f) * (1.0f - p) + e.radius * 0.35f * p;
+            DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y),
+                ringR, Fade((i % 2 == 0) ? GOLD : RED, (1.0f - p) * 0.9f));
+        }
+
+        const char* invLabel = "OVERDRIVE CHARGING [INVULNERABLE]";
+        int tw = MeasureText(invLabel, 14);
+        DrawText(invLabel, static_cast<int>(e.pos.x) - tw / 2,
+            static_cast<int>(e.pos.y + e.radius + 26.0f), 14, GOLD);
     }
 }
 
