@@ -104,6 +104,22 @@ static void DrawParticles(const std::vector<Particle>& particles) {
     }
 }
 
+// 死亡過場啟動時清除所有進行中的大招與殘影動畫，避免在畫面上定格
+static void ClearFrozenVisualEffects(UltimateSystem& ult, Player& player) {
+    ult.wheelOpen = false;
+    ult.wheelHoverIndex = -1;
+    ult.chronoTimer = 0.0f;
+    ult.novaActive = false;
+    ult.novaFlashTimer = 0.0f;
+    ult.restoreTimer = 0.0f;
+    ult.restoreVisualTimer = 0.0f;
+    ult.laserTimer = 0.0f;
+    ult.laserTickTimer = 0.0f;
+    player.ultInvulnTimer = 0.0f;
+    player.shieldBreakWaveTimer = 0.0f;
+    player.ghosts.clear();
+}
+
 // ============================================================
 // 2. 深空視差星空背景
 // ============================================================
@@ -631,7 +647,7 @@ int main() {
                 UpdateEnemies(enemies, player.pos, bullets, dt * 0.25f);
 
                 arena.playerDeathTimer -= dt;
-                player.invulnTimer = arena.playerDeathTimer; // 第一次爆炸後機體閃爍直到二爆消失
+                player.invulnTimer = arena.playerDeathTimer;
 
                 if (arena.playerDeathTimer <= 0.75f && !arena.playerSecondBlastDone) {
                     arena.playerSecondBlastDone = true;
@@ -773,7 +789,7 @@ int main() {
 
                 UpdateArena(arena, enemies, pickups, particles, shake, sandboxMode, arenaDt);
 
-                // Boss 二階蓄能結束 → 向外發射衝擊波（掃到玩家時清除護盾）
+                // Boss 二階蓄能結束 → 向外發射衝擊波（掃掉玩家護盾並觸發完整破盾無敵與清彈波）
                 Enemy* activeBoss = FindActiveBoss(enemies);
                 if (activeBoss != nullptr && activeBoss->phase2ShockwavePending) {
                     activeBoss->phase2ShockwavePending = false;
@@ -792,8 +808,10 @@ int main() {
                             arena.bossShockwaveHitPlayer = true;
                             if (!godMode && player.shieldLayers > 0) {
                                 player.shieldLayers = 0;
-                                SpawnParticles(particles, player.pos, 28, 110.0f, 320.0f, 3.0f, 6.0f, 0.3f, 0.6f, SKYBLUE);
-                                TriggerShake(shake, 7.5f, 0.24f);
+                                player.invulnTimer = PLAYER_SHIELD_BREAK_INVULN;
+                                player.shieldBreakWaveTimer = PLAYER_SHIELD_BREAK_WAVE_TIME;
+                                player.shieldBreakOrigin = player.pos;
+                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
                             }
                         }
                     }
@@ -802,7 +820,7 @@ int main() {
                     }
                 }
 
-                // 碰撞判定：玩家子彈 vs 敵人（先判雙護衛合體盾，再判單護衛盾與本體）
+                // 碰撞判定：玩家子彈 vs 敵人
                 bool mergedShield = HasMergedGuardShield(enemies);
                 for (auto& b : bullets) {
                     if (!b.active || !b.fromPlayer) continue;
@@ -855,14 +873,14 @@ int main() {
                     }
                 }
 
-                // 檢查 Boss 是否歸零 → 全體子彈無效化＋中止雷射＋連鎖大爆炸演出
+                // 檢查 Boss 是否歸零 → 全體子彈無效化＋清除所有大招與凍結動畫＋連鎖爆炸
                 Enemy* boss = FindActiveBoss(enemies);
                 if (boss != nullptr && boss->hp <= 0 && !arena.bossDying) {
                     arena.bossDying = true;
                     arena.bossDeathTimer = 2.4f;
                     arena.bossExplosionTick = 0.0f;
                     arena.bossShockwaveActive = false;
-                    ult.laserTimer = 0.0f;
+                    ClearFrozenVisualEffects(ult, player);
 
                     for (const auto& b : bullets) {
                         if (b.active) {
@@ -928,14 +946,13 @@ int main() {
 
                 UpdateParticles(particles, dt * totalSlow);
 
-                // 檢查玩家是否陣亡 → 中止雷射＋啟動兩段爆炸死亡演出
+                // 檢查玩家是否陣亡 → 清除所有大招凍結動畫＋兩段爆炸死亡演出
                 if (player.hp <= 0 && !arena.playerDying) {
                     arena.playerDying = true;
                     arena.playerDeathTimer = 1.55f;
                     arena.playerSecondBlastDone = false;
-                    ult.laserTimer = 0.0f;
+                    ClearFrozenVisualEffects(ult, player);
 
-                    // 第一次爆炸（機體暫留閃爍）
                     SpawnParticles(particles, player.pos, 40, 80.0f, 300.0f, 3.0f, 7.0f, 0.35f, 0.75f, ORANGE);
                     SpawnParticles(particles, player.pos, 25, 60.0f, 220.0f, 2.5f, 5.5f, 0.25f, 0.6f, WHITE);
                     TriggerShake(shake, 9.5f, 0.32f);
@@ -1008,7 +1025,6 @@ int main() {
             DrawBullets(bullets);
             DrawParticles(particles);
 
-            // Boss 二階蓄能結束向外衝擊波
             if (arena.bossShockwaveActive) {
                 DrawCircleLines(static_cast<int>(BOSS_POS_X), static_cast<int>(BOSS_POS_Y),
                     arena.bossShockwaveRadius, RED);

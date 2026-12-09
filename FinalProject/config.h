@@ -76,10 +76,10 @@ constexpr float BOSS_PATTERN_DURATION = 5.5f;
 constexpr int BOSS_BULLET_DAMAGE = 14;
 constexpr int BOSS_DROP_HP_STEP = 750;
 
-// 小怪 3：Shielded Guard（加寬單盾與合體巨盾）
+// 小怪 3：Shielded Guard（強化護盾耐久）
 constexpr float GUARD_RADIUS = 22.0f;
 constexpr int GUARD_MAX_HP = 90;
-constexpr int GUARD_SHIELD_MAX_HP = 60;
+constexpr int GUARD_SHIELD_MAX_HP = 180;
 constexpr float GUARD_SHIELD_REGEN_TIME = 4.5f;
 constexpr int GUARD_CONTACT_DAMAGE = 20;
 constexpr int GUARD_SCORE = 240;

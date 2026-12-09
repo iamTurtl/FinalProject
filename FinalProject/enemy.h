@@ -65,6 +65,8 @@ void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos,
     float duration = CHASER_KNOCKBACK_DURATION);
 bool IsEnemyInvulnerable(const Enemy& enemy);
 bool HasMergedGuardShield(const std::vector<Enemy>& enemies);
+void DamageMergedGuardShield(std::vector<Enemy>& enemies, int damage);
+void BreakMergedGuardShield(std::vector<Enemy>& enemies);
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
 bool TryBlockWithMergedShield(std::vector<Enemy>& enemies, Vector2 bulletPos, int damage);
 Enemy* FindActiveBoss(std::vector<Enemy>& enemies);

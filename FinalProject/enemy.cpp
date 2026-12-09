@@ -1,6 +1,7 @@
 #include "enemy.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 static constexpr float BOSS_PHASE2_TRANSITION_DURATION = 1.8f;
 
@@ -188,10 +189,49 @@ bool HasMergedGuardShield(const std::vector<Enemy>& enemies) {
     return count >= 2;
 }
 
+void DamageMergedGuardShield(std::vector<Enemy>& enemies, int damage) {
+    Enemy* g[2] = { nullptr, nullptr };
+    int count = 0;
+    for (auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            if (count < 2) g[count] = &e;
+            ++count;
+        }
+    }
+    if (count < 2) return;
+
+    // 兩隻護衛共用同一個合體血池，同步扣血、同步破盾並同時進入再生計時
+    int total = g[0]->shieldHp + g[1]->shieldHp - damage;
+    if (total <= 0) {
+        for (int i = 0; i < 2; ++i) {
+            g[i]->shieldHp = 0;
+            g[i]->shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+            g[i]->shieldFlashTimer = 0.2f;
+        }
+    }
+    else {
+        int hp0 = (total + 1) / 2;
+        int hp1 = std::max(1, total / 2);
+        g[0]->shieldHp = hp0;
+        g[1]->shieldHp = hp1;
+        g[0]->shieldFlashTimer = 0.12f;
+        g[1]->shieldFlashTimer = 0.12f;
+    }
+}
+
+void BreakMergedGuardShield(std::vector<Enemy>& enemies) {
+    for (auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            e.shieldHp = 0;
+            e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+            e.shieldFlashTimer = 0.2f;
+        }
+    }
+}
+
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
     if (enemy.type != EnemyType::SHIELDED_GUARD || enemy.shieldHp <= 0) return false;
 
-    // 單盾圓心後移 10px、半徑加寬至 radius + 22，讓護盾覆蓋更寬廣且與繪製完全對齊
     Vector2 arcCenter = {
         enemy.pos.x - enemy.facingDir.x * 10.0f,
         enemy.pos.y - enemy.facingDir.y * 10.0f
@@ -239,16 +279,7 @@ bool TryBlockWithMergedShield(std::vector<Enemy>& enemies, Vector2 bulletPos, in
     float maxA = std::max(g[0]->guardOrbitAngle, g[1]->guardOrbitAngle) + 0.24f;
     if (angle < minA || angle > maxA) return false;
 
-    // 雙護衛合體分攤傷害（等效耐久翻倍）
-    int splitDmg = (damage + 1) / 2;
-    for (int i = 0; i < 2; ++i) {
-        g[i]->shieldHp -= splitDmg;
-        g[i]->shieldFlashTimer = 0.12f;
-        if (g[i]->shieldHp <= 0) {
-            g[i]->shieldHp = 0;
-            g[i]->shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
-        }
-    }
+    DamageMergedGuardShield(enemies, damage);
     return true;
 }
 
@@ -353,7 +384,6 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
         e.shootTimer = 0.5f;
     }
 
-    // 二階轉場無敵強化動畫：高速旋轉聚能，結束瞬間通知發射向外衝擊波
     if (e.phase2TransitionTimer > 0.0f) {
         e.phase2TransitionTimer -= dt;
         if (e.phase2TransitionTimer <= 0.0f) {
@@ -523,6 +553,21 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
         else if (e.type == EnemyType::BOSS) {
             UpdateBoss(e, playerPos, bullets, dt);
         }
+    }
+
+    // 若場上 2 隻護衛皆持有護盾（合體狀態），自動平衡成共享血池避免其中一隻先破盾
+    Enemy* sg[2] = { nullptr, nullptr };
+    int shieldedCount = 0;
+    for (auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            if (shieldedCount < 2) sg[shieldedCount] = &e;
+            ++shieldedCount;
+        }
+    }
+    if (shieldedCount >= 2 && std::abs(sg[0]->shieldHp - sg[1]->shieldHp) > 1) {
+        int total = sg[0]->shieldHp + sg[1]->shieldHp;
+        sg[0]->shieldHp = (total + 1) / 2;
+        sg[1]->shieldHp = std::max(1, total / 2);
     }
 
     enemies.erase(
@@ -742,7 +787,6 @@ static void DrawGuardModel(const Enemy& e, bool bossAlive, bool mergedShield) {
     DrawPoly(e.pos, 6, e.radius * 0.52f, rotDeg + 30.0f, hit ? WHITE : Color{ 45, 52, 70, 255 });
     DrawCircleV(e.pos, 6.0f, (e.shieldHp > 0) ? (mergedShield ? GOLD : SKYBLUE) : ORANGE);
 
-    // 若未合體，畫自己的加寬弧形盾
     if (!mergedShield) {
         DrawShieldArc(e);
     }
@@ -916,17 +960,19 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
         }
     }
 
-    // 雙護衛合體連攜巨盾
+    // 雙護衛合體連攜巨盾（共享耐久低於 40% 時轉橘黃警示）
     if (hasMergedShield) {
-        // 兩護衛間的連攜光束
-        DrawLineEx(sg[0]->pos, sg[1]->pos, 3.0f, Fade(GOLD, 0.55f));
+        float sharedRatio = static_cast<float>(sg[0]->shieldHp + sg[1]->shieldHp) /
+            static_cast<float>(sg[0]->maxShieldHp + sg[1]->maxShieldHp);
+        bool flashed = (sg[0]->shieldFlashTimer > 0.0f || sg[1]->shieldFlashTimer > 0.0f);
+        Color glowCol = flashed ? WHITE : (sharedRatio <= 0.4f ? ORANGE : Color{ 80, 220, 255, 255 });
+        Color coreCol = flashed ? WHITE : (sharedRatio <= 0.4f ? YELLOW : GOLD);
+
+        DrawLineEx(sg[0]->pos, sg[1]->pos, 3.0f, Fade(coreCol, 0.55f));
 
         float minA = std::min(sg[0]->guardOrbitAngle, sg[1]->guardOrbitAngle) - 0.24f;
         float maxA = std::max(sg[0]->guardOrbitAngle, sg[1]->guardOrbitAngle) + 0.24f;
         float megaR = GUARD_ORBIT_RADIUS + GUARD_RADIUS + 14.0f;
-        bool flashed = (sg[0]->shieldFlashTimer > 0.0f || sg[1]->shieldFlashTimer > 0.0f);
-        Color glowCol = flashed ? WHITE : Color{ 80, 220, 255, 255 };
-        Color coreCol = flashed ? WHITE : GOLD;
 
         const int segs = 26;
         Vector2 prev{};

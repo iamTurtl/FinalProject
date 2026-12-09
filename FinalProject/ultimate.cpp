@@ -156,9 +156,14 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
             float dist = std::sqrt(dx * dx + dy * dy);
             if (dist <= ULT_NOVA_BLAST_RADIUS + e.radius) {
                 if (e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
-                    e.shieldHp = 0;
-                    e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
-                    e.shieldFlashTimer = 0.2f;
+                    if (HasMergedGuardShield(enemies)) {
+                        BreakMergedGuardShield(enemies);
+                    }
+                    else {
+                        e.shieldHp = 0;
+                        e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+                        e.shieldFlashTimer = 0.2f;
+                    }
                 }
                 ApplyEnemyKnockback(e, ult.novaOrigin, CHASER_KNOCKBACK_SPEED, CHASER_KNOCKBACK_DURATION);
 
@@ -166,7 +171,7 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
                 e.hitFlashTimer = 0.14f;
                 if (e.hp <= 0) {
                     if (e.type == EnemyType::BOSS) {
-                        e.hp = 0; // 交由 main.cpp 播放 Boss 連鎖爆炸演出
+                        e.hp = 0;
                     }
                     else {
                         e.active = false;
@@ -290,16 +295,25 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
                 start.y + player.aimDir.y * ULT_LASER_LENGTH
             };
 
+            bool mergedShieldHitThisTick = false;
             for (auto& e : enemies) {
                 if (!e.active || IsEnemyInvulnerable(e)) continue;
                 float dist = PointToSegmentDist(e.pos, start, end);
                 if (dist <= e.radius + ULT_LASER_HALF_WIDTH) {
                     if (e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
-                        e.shieldHp -= ULT_LASER_TICK_DAMAGE;
-                        e.shieldFlashTimer = 0.1f;
-                        if (e.shieldHp <= 0) {
-                            e.shieldHp = 0;
-                            e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+                        if (HasMergedGuardShield(enemies)) {
+                            if (!mergedShieldHitThisTick) {
+                                DamageMergedGuardShield(enemies, ULT_LASER_TICK_DAMAGE);
+                                mergedShieldHitThisTick = true;
+                            }
+                        }
+                        else {
+                            e.shieldHp -= ULT_LASER_TICK_DAMAGE;
+                            e.shieldFlashTimer = 0.1f;
+                            if (e.shieldHp <= 0) {
+                                e.shieldHp = 0;
+                                e.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+                            }
                         }
                     }
 
@@ -307,7 +321,7 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
                     e.hitFlashTimer = 0.07f;
                     if (e.hp <= 0) {
                         if (e.type == EnemyType::BOSS) {
-                            e.hp = 0; // 交由 main.cpp 播放 Boss 連鎖爆炸演出
+                            e.hp = 0;
                         }
                         else {
                             e.active = false;
