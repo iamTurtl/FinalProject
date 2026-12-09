@@ -7,29 +7,135 @@
 #include "ultimate.h"
 #include <vector>
 #include <cmath>
+#include <algorithm>
 
+// ============================================================
+// 1. 粒子系統與微幅螢幕震動
+// ============================================================
+struct Particle {
+    Vector2 pos{};
+    Vector2 vel{};
+    float radius = 2.0f;
+    float life = 0.0f;
+    float maxLife = 1.0f;
+    Color color = WHITE;
+};
+
+struct ScreenShake {
+    float timer = 0.0f;
+    float duration = 0.0f;
+    float intensity = 0.0f;
+};
+
+static void TriggerShake(ScreenShake& shake, float intensity, float duration) {
+    if (intensity >= shake.intensity || shake.timer <= 0.0f) {
+        shake.intensity = intensity;
+        shake.duration = duration;
+        shake.timer = duration;
+    }
+}
+
+static Vector2 UpdateAndGetShakeOffset(ScreenShake& shake, float dt) {
+    if (shake.timer <= 0.0f) return { 0.0f, 0.0f };
+    shake.timer -= dt;
+    if (shake.timer <= 0.0f) {
+        shake.timer = 0.0f;
+        shake.intensity = 0.0f;
+        return { 0.0f, 0.0f };
+    }
+    float ratio = shake.timer / shake.duration;
+    float mag = shake.intensity * ratio;
+    float ox = (static_cast<float>(GetRandomValue(-100, 100)) / 100.0f) * mag;
+    float oy = (static_cast<float>(GetRandomValue(-100, 100)) / 100.0f) * mag;
+    return { ox, oy };
+}
+
+static void SpawnParticles(std::vector<Particle>& particles, Vector2 pos, int count,
+    float minSpeed, float maxSpeed, float minSize, float maxSize,
+    float minLife, float maxLife, Color color) {
+    for (int i = 0; i < count; ++i) {
+        float angle = static_cast<float>(GetRandomValue(0, 3599)) * 0.1f * DEG2RAD;
+        float speed = minSpeed + (static_cast<float>(GetRandomValue(0, 1000)) / 1000.0f) * (maxSpeed - minSpeed);
+        float size = minSize + (static_cast<float>(GetRandomValue(0, 1000)) / 1000.0f) * (maxSize - minSize);
+        float life = minLife + (static_cast<float>(GetRandomValue(0, 1000)) / 1000.0f) * (maxLife - minLife);
+
+        Particle p{};
+        p.pos = pos;
+        p.vel = { std::cos(angle) * speed, std::sin(angle) * speed };
+        p.radius = size;
+        p.life = life;
+        p.maxLife = life;
+        p.color = color;
+        particles.push_back(p);
+    }
+}
+
+static void SpawnEnemyDeathParticles(std::vector<Particle>& particles, ScreenShake& shake, const Enemy& e) {
+    if (e.type == EnemyType::BOSS) {
+        SpawnParticles(particles, e.pos, 90, 120.0f, 520.0f, 4.0f, 10.0f, 0.6f, 1.25f, GOLD);
+        SpawnParticles(particles, e.pos, 55, 90.0f, 380.0f, 4.0f, 8.5f, 0.5f, 1.0f, MAGENTA);
+        TriggerShake(shake, 13.0f, 0.5f);
+    }
+    else {
+        Color boomCol = (e.type == EnemyType::CHASER) ? RED
+            : ((e.type == EnemyType::SNIPER) ? MAGENTA : ORANGE);
+        SpawnParticles(particles, e.pos, 22, 80.0f, 310.0f, 3.0f, 6.2f, 0.28f, 0.58f, boomCol);
+        SpawnParticles(particles, e.pos, 8, 50.0f, 170.0f, 2.0f, 4.0f, 0.18f, 0.38f, GOLD);
+        TriggerShake(shake, 3.8f, 0.14f);
+    }
+}
+
+static void UpdateParticles(std::vector<Particle>& particles, float dt) {
+    if (dt <= 0.0f) return;
+    for (auto& p : particles) {
+        p.life -= dt;
+        p.pos.x += p.vel.x * dt;
+        p.pos.y += p.vel.y * dt;
+        float damp = std::exp(-4.5f * dt);
+        p.vel.x *= damp;
+        p.vel.y *= damp;
+    }
+    particles.erase(
+        std::remove_if(particles.begin(), particles.end(),
+            [](const Particle& p) { return p.life <= 0.0f; }),
+        particles.end()
+    );
+}
+
+static void DrawParticles(const std::vector<Particle>& particles) {
+    for (const auto& p : particles) {
+        if (p.life <= 0.0f) continue;
+        float ratio = p.life / p.maxLife;
+        float r = p.radius * (0.35f + 0.65f * ratio);
+        DrawCircleV(p.pos, r, Fade(p.color, ratio));
+    }
+}
+
+// ============================================================
+// 2. 深空視差星空背景
+// ============================================================
 struct Star {
-    Vector2 pos;
-    float speed;
-    float radius;
-    float twinklePhase;
-    float twinkleSpeed;
-    int layer;
-    Color color;
+    Vector2 pos{};
+    float speed = 0.0f;
+    float radius = 1.0f;
+    float twinklePhase = 0.0f;
+    float twinkleSpeed = 1.0f;
+    int layer = 0;
+    Color color = WHITE;
 };
 
 struct NebulaCloud {
-    Vector2 pos;
-    float radius;
-    float speedY;
-    Color normalColor;
-    Color phase2Color;
+    Vector2 pos{};
+    float radius = 200.0f;
+    float speedY = 5.0f;
+    Color normalColor = WHITE;
+    Color phase2Color = WHITE;
 };
 
 struct SpaceBackground {
     std::vector<Star> stars;
     std::vector<NebulaCloud> nebulae;
-    float phase2Blend;
+    float phase2Blend = 0.0f;
 };
 
 static void InitSpaceBackground(SpaceBackground& bg) {
@@ -151,23 +257,29 @@ static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
     DrawCircleV(m, 2.0f, WHITE);
 }
 
+// ============================================================
+// 3. 競技場與召喚管理
+// ============================================================
 struct ArenaManager {
-    float summonTimer;
-    bool phase2Announced;
-    int nextBossDropHp;
-    float bannerTimer;
-    const char* bannerText;
-    Color bannerColor;
+    float summonTimer = 0.0f;
+    bool phase2Announced = false;
+    int nextBossDropHp = 0;
+    float bannerTimer = 0.0f;
+    const char* bannerText = nullptr;
+    Color bannerColor = WHITE;
 };
 
 static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
+    std::vector<Particle>& particles, ScreenShake& shake,
     ArenaManager& arena, int& score, bool sandboxMode, bool& godMode) {
     InitPlayer(player);
     InitUltimate(ult);
     bullets.clear();
     enemies.clear();
     pickups.clear();
+    particles.clear();
+    shake = ScreenShake{};
     score = 0;
     godMode = false;
 
@@ -206,7 +318,8 @@ static int CountActiveGuards(const std::vector<Enemy>& enemies) {
 }
 
 static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets,
-    std::vector<Enemy>& enemies) {
+    std::vector<Enemy>& enemies,
+    std::vector<Particle>& particles, ScreenShake& shake) {
     const float rSq = PLAYER_SHIELD_BREAK_RADIUS * PLAYER_SHIELD_BREAK_RADIUS;
 
     for (auto& b : bullets) {
@@ -214,6 +327,7 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
         float dx = b.pos.x - origin.x;
         float dy = b.pos.y - origin.y;
         if (dx * dx + dy * dy <= rSq) {
+            SpawnParticles(particles, b.pos, 4, 60.0f, 175.0f, 2.0f, 3.8f, 0.18f, 0.36f, SKYBLUE);
             b.active = false;
         }
     }
@@ -227,10 +341,14 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
             ApplyEnemyKnockback(e, origin, PLAYER_SHIELD_BREAK_KNOCKBACK, PLAYER_SHIELD_BREAK_KNOCK_TIME);
         }
     }
+
+    SpawnParticles(particles, origin, 34, 140.0f, 400.0f, 3.0f, 6.2f, 0.32f, 0.62f, Color{ 110, 235, 255, 255 });
+    TriggerShake(shake, 8.0f, 0.25f);
 }
 
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
-    std::vector<Pickup>& pickups, GameState& state,
+    std::vector<Pickup>& pickups, std::vector<Particle>& particles,
+    ScreenShake& shake, GameState& state,
     bool sandboxMode, float dt) {
     if (arena.bannerTimer > 0.0f) {
         arena.bannerTimer -= dt;
@@ -243,6 +361,8 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
             arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
             arena.bannerColor = RED;
             arena.bannerTimer = 2.2f;
+            SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
+            TriggerShake(shake, 9.5f, 0.32f);
         }
         return;
     }
@@ -269,6 +389,8 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
         arena.bannerColor = RED;
         arena.bannerTimer = 2.5f;
         arena.summonTimer = 1.5f;
+        SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
+        TriggerShake(shake, 9.5f, 0.32f);
     }
 
     arena.summonTimer -= dt;
@@ -388,10 +510,10 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
         int fontSize = 34;
         int textW = MeasureText(arena.bannerText, fontSize);
-        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 250, fontSize, Fade(arena.bannerColor, 0.92f));
+        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 265, fontSize, Fade(arena.bannerColor, 0.92f));
     }
 
-    // 展示快捷鍵清單
+    // 展示快捷鍵清單（維持原有 F1~F9 不變）
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 205;
@@ -427,15 +549,17 @@ int main() {
     SpaceBackground spaceBg;
     InitSpaceBackground(spaceBg);
 
-    Player player;
-    UltimateSystem ult;
+    Player player{};
+    UltimateSystem ult{};
     std::vector<Bullet> bullets;
     std::vector<Enemy> enemies;
     std::vector<Pickup> pickups;
+    std::vector<Particle> particles;
+    ScreenShake shake{};
     ArenaManager arena{};
     int score = 0;
 
-    ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+    ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
 
     while (!WindowShouldClose()) {
         float dt = GetFrameTime();
@@ -448,12 +572,12 @@ int main() {
             }
             if (IsKeyPressed(KEY_ENTER)) {
                 sandboxMode = false;
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_TAB)) {
                 sandboxMode = true;
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
         }
@@ -501,6 +625,7 @@ int main() {
                     if (IsKeyPressed(KEY_F9)) {
                         enemies.clear();
                         bullets.clear();
+                        particles.clear();
                         arena.phase2Announced = false;
                     }
                 }
@@ -542,13 +667,52 @@ int main() {
                 bool ultReady = IsUltimateReady(ult);
                 Color ultColor = GetSelectedUltimateColor(ult);
 
+                bool wasDashing = player.isDashing;
                 UpdatePlayer(player, bullets, playerMoveDt, skillCdDt, playerRealDt,
                     allowShooting, ultReady, ultColor);
+
+                if (!wasDashing && player.isDashing) {
+                    SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.2f, 4.5f, 0.18f, 0.38f, SKYBLUE);
+                }
+
+                // 紀錄大招更新前的敵人存活狀態，讓 Nova / Laser 擊殺也有爆炸粒子
+                std::vector<bool> enemyAliveBeforeUlt(enemies.size(), false);
+                for (size_t i = 0; i < enemies.size(); ++i) {
+                    enemyAliveBeforeUlt[i] = enemies[i].active;
+                }
+
+                bool wasUltActive = IsUltimateActive(ult);
+                bool wasNovaActive = ult.novaActive;
                 UpdateUltimate(ult, player, bullets, enemies, pickups, score, ultActiveDt, skillCdDt, allowUltCast);
+
+                if ((!wasUltActive && IsUltimateActive(ult)) || (!wasNovaActive && ult.novaActive)) {
+                    TriggerShake(shake, 6.5f, 0.22f);
+                    SpawnParticles(particles, player.pos, 24, 110.0f, 320.0f, 3.0f, 5.8f, 0.28f, 0.56f, ultColor);
+                }
+                if (IsUltimateChannelingLaser(ult)) {
+                    TriggerShake(shake, 1.5f, 0.08f);
+                }
+
+                for (size_t i = 0; i < enemies.size(); ++i) {
+                    if (enemyAliveBeforeUlt[i] && !enemies[i].active) {
+                        SpawnEnemyDeathParticles(particles, shake, enemies[i]);
+                    }
+                }
+
                 UpdateBullets(bullets, bulletDt);
                 UpdateEnemies(enemies, player.pos, bullets, enemyDt);
+
+                // 偵測撿到道具產生金光粒子
+                int activePickupsBefore = 0;
+                for (const auto& p : pickups) {
+                    if (p.active && p.lifeTimer > pickupDt) ++activePickupsBefore;
+                }
                 UpdatePickups(pickups, player, pickupDt, magnetAssist);
-                UpdateArena(arena, enemies, pickups, state, sandboxMode, arenaDt);
+                if (static_cast<int>(pickups.size()) < activePickupsBefore) {
+                    SpawnParticles(particles, player.pos, 14, 80.0f, 230.0f, 2.5f, 4.8f, 0.22f, 0.44f, GOLD);
+                }
+
+                UpdateArena(arena, enemies, pickups, particles, shake, state, sandboxMode, arenaDt);
 
                 // 碰撞判定：玩家子彈 vs 敵人
                 for (auto& b : bullets) {
@@ -560,6 +724,7 @@ int main() {
                             if (CheckCollisionCircles(b.pos, b.radius, e.pos, e.radius + 11.0f) &&
                                 TryBlockWithShield(e, b.pos, b.damage)) {
                                 b.active = false;
+                                SpawnParticles(particles, b.pos, 7, 70.0f, 210.0f, 2.0f, 3.8f, 0.14f, 0.30f, SKYBLUE);
                                 break;
                             }
                         }
@@ -569,10 +734,12 @@ int main() {
                             e.hp -= b.damage;
                             e.hitFlashTimer = 0.08f;
                             AddUltimateEnergy(ult, ULT_ENERGY_ON_HIT);
+                            SpawnParticles(particles, b.pos, 5, 60.0f, 180.0f, 2.0f, 3.6f, 0.14f, 0.26f, b.color);
 
                             if (e.hp <= 0) {
                                 e.active = false;
                                 score += e.scoreValue;
+                                SpawnEnemyDeathParticles(particles, shake, e);
                                 if (e.type != EnemyType::BOSS) {
                                     AddUltimateEnergy(ult, ULT_ENERGY_ON_KILL);
                                     MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
@@ -590,7 +757,11 @@ int main() {
                         if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
                             b.active = false;
                             if (DamagePlayer(player, b.damage)) {
-                                TriggerShieldBreakBlast(player.pos, bullets, enemies);
+                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
+                            }
+                            else {
+                                SpawnParticles(particles, player.pos, 16, 90.0f, 260.0f, 2.5f, 5.2f, 0.22f, 0.45f, RED);
+                                TriggerShake(shake, 6.0f, 0.20f);
                             }
                             break;
                         }
@@ -610,17 +781,25 @@ int main() {
                             else {
                                 bool shieldBroke = DamagePlayer(player, e.contactDamage);
                                 if (shieldBroke) {
-                                    TriggerShieldBreakBlast(player.pos, bullets, enemies);
+                                    TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
                                 }
-                                else if (e.type == EnemyType::CHASER) {
-                                    ApplyEnemyKnockback(e, player.pos);
+                                else {
+                                    SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.5f, 4.8f, 0.20f, 0.42f, RED);
+                                    TriggerShake(shake, 5.5f, 0.18f);
+                                    if (e.type == EnemyType::CHASER) {
+                                        ApplyEnemyKnockback(e, player.pos);
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
+                UpdateParticles(particles, dt * totalSlow);
+
                 if (player.hp <= 0) {
+                    SpawnParticles(particles, player.pos, 45, 100.0f, 360.0f, 3.5f, 7.2f, 0.4f, 0.8f, SKYBLUE);
+                    TriggerShake(shake, 10.5f, 0.38f);
                     state = GameState::GAME_OVER;
                 }
             }
@@ -633,7 +812,7 @@ int main() {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_B)) {
@@ -642,14 +821,25 @@ int main() {
         }
         else if (state == GameState::GAME_OVER || state == GameState::WIN) {
             UpdateSpaceBackground(spaceBg, dt * 0.35f, false);
+            UpdateParticles(particles, dt * 0.6f);
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R)) {
-                ResetGame(player, ult, bullets, enemies, pickups, arena, score, sandboxMode, godMode);
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_B)) {
                 state = GameState::MENU;
             }
         }
+
+        Vector2 shakeOffset = (state == GameState::PLAYING || state == GameState::GAME_OVER || state == GameState::WIN)
+            ? UpdateAndGetShakeOffset(shake, dt)
+            : Vector2{ 0.0f, 0.0f };
+
+        Camera2D camera{};
+        camera.offset = shakeOffset;
+        camera.target = { 0.0f, 0.0f };
+        camera.rotation = 0.0f;
+        camera.zoom = 1.0f;
 
         // --- DRAW ---
         BeginDrawing();
@@ -673,9 +863,12 @@ int main() {
         }
         else {
             DrawUltimateBackdrop(ult);
+
+            BeginMode2D(camera);
             DrawPickups(pickups);
             DrawEnemies(enemies);
             DrawBullets(bullets);
+            DrawParticles(particles);
             DrawUltimateEffects(ult, player);
             DrawPlayer(player);
 
@@ -684,6 +877,7 @@ int main() {
                 DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
                     player.radius + 14.0f + pulse, GOLD);
             }
+            EndMode2D();
 
             DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode);
             DrawUltimateHUD(ult);
