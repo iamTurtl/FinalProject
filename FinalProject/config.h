@@ -65,7 +65,7 @@ constexpr float SNIPER_BULLET_RADIUS = 4.5f;
 constexpr float SNIPER_BULLET_LENGTH = 30.0f;
 constexpr int SNIPER_BULLET_DAMAGE = 18;
 
-// 巨型固定 Boss（整體放大）
+// 巨型固定 Boss
 constexpr float BOSS_POS_X = SCREEN_WIDTH * 0.5f;
 constexpr float BOSS_POS_Y = 138.0f;
 constexpr float BOSS_RADIUS = 96.0f;
@@ -76,7 +76,7 @@ constexpr float BOSS_PATTERN_DURATION = 5.5f;
 constexpr int BOSS_BULLET_DAMAGE = 14;
 constexpr int BOSS_DROP_HP_STEP = 750;
 
-// 小怪 3：Shielded Guard（配合放大後的 Boss 軌道半徑）
+// 小怪 3：Shielded Guard（加寬單盾與合體巨盾）
 constexpr float GUARD_RADIUS = 22.0f;
 constexpr int GUARD_MAX_HP = 90;
 constexpr int GUARD_SHIELD_MAX_HP = 60;
@@ -84,7 +84,7 @@ constexpr float GUARD_SHIELD_REGEN_TIME = 4.5f;
 constexpr int GUARD_CONTACT_DAMAGE = 20;
 constexpr int GUARD_SCORE = 240;
 constexpr float GUARD_TURN_SPEED = 2.2f;
-constexpr float GUARD_SHIELD_HALF_ANGLE_DEG = 65.0f;
+constexpr float GUARD_SHIELD_HALF_ANGLE_DEG = 78.0f;
 constexpr float GUARD_ORBIT_RADIUS = BOSS_RADIUS + 58.0f;
 constexpr float GUARD_ORBIT_SPEED = 1.45f;
 constexpr int GUARD_MAX_ACTIVE = 2;

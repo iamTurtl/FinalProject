@@ -45,7 +45,8 @@ struct Enemy {
     // Boss 專用狀態
     int bossPhase;
     int bossPattern;
-    float phase2TransitionTimer; // 進入第二階段的無敵強化動畫計時
+    float phase2TransitionTimer;
+    bool phase2ShockwavePending;
     float patternTimer;
     float patternAngle;
     float visualAngle;
@@ -63,7 +64,9 @@ void ApplyEnemyKnockback(Enemy& enemy, Vector2 fromPos,
     float speed = CHASER_KNOCKBACK_SPEED,
     float duration = CHASER_KNOCKBACK_DURATION);
 bool IsEnemyInvulnerable(const Enemy& enemy);
+bool HasMergedGuardShield(const std::vector<Enemy>& enemies);
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage);
+bool TryBlockWithMergedShield(std::vector<Enemy>& enemies, Vector2 bulletPos, int damage);
 Enemy* FindActiveBoss(std::vector<Enemy>& enemies);
 const Enemy* FindActiveBoss(const std::vector<Enemy>& enemies);
 

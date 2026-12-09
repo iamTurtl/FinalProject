@@ -50,6 +50,7 @@ static Enemy MakeBaseEnemy(EnemyType type, Vector2 pos) {
     e.facingDir = { 0.0f, 1.0f };
     e.animTime = 0.0f;
     e.phase2TransitionTimer = 0.0f;
+    e.phase2ShockwavePending = false;
     e.active = true;
     return e;
 }
@@ -119,6 +120,7 @@ void SpawnBoss(std::vector<Enemy>& enemies) {
     e.bossPhase = 1;
     e.bossPattern = 0;
     e.phase2TransitionTimer = 0.0f;
+    e.phase2ShockwavePending = false;
     e.shootTimer = 1.2f;
     e.patternTimer = BOSS_PATTERN_DURATION;
     e.patternAngle = 0.0f;
@@ -176,10 +178,32 @@ bool IsEnemyInvulnerable(const Enemy& enemy) {
     return (enemy.type == EnemyType::BOSS && (enemy.phase2TransitionTimer > 0.0f || enemy.hp <= 0));
 }
 
+bool HasMergedGuardShield(const std::vector<Enemy>& enemies) {
+    int count = 0;
+    for (const auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            ++count;
+        }
+    }
+    return count >= 2;
+}
+
 bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
     if (enemy.type != EnemyType::SHIELDED_GUARD || enemy.shieldHp <= 0) return false;
 
-    Vector2 toBullet = NormalizeVec({ bulletPos.x - enemy.pos.x, bulletPos.y - enemy.pos.y });
+    // 單盾圓心後移 10px、半徑加寬至 radius + 22，讓護盾覆蓋更寬廣且與繪製完全對齊
+    Vector2 arcCenter = {
+        enemy.pos.x - enemy.facingDir.x * 10.0f,
+        enemy.pos.y - enemy.facingDir.y * 10.0f
+    };
+    float shieldRadius = enemy.radius + 22.0f;
+
+    float dx = bulletPos.x - arcCenter.x;
+    float dy = bulletPos.y - arcCenter.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist > shieldRadius + 12.0f || dist < shieldRadius - 22.0f) return false;
+
+    Vector2 toBullet = NormalizeVec({ dx, dy });
     float dot = enemy.facingDir.x * toBullet.x + enemy.facingDir.y * toBullet.y;
     float threshold = std::cos(GUARD_SHIELD_HALF_ANGLE_DEG * DEG2RAD);
     if (dot < threshold) return false;
@@ -189,6 +213,41 @@ bool TryBlockWithShield(Enemy& enemy, Vector2 bulletPos, int damage) {
     if (enemy.shieldHp <= 0) {
         enemy.shieldHp = 0;
         enemy.shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+    }
+    return true;
+}
+
+bool TryBlockWithMergedShield(std::vector<Enemy>& enemies, Vector2 bulletPos, int damage) {
+    Enemy* g[2] = { nullptr, nullptr };
+    int count = 0;
+    for (auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            if (count < 2) g[count] = &e;
+            ++count;
+        }
+    }
+    if (count < 2) return false;
+
+    float dx = bulletPos.x - BOSS_POS_X;
+    float dy = bulletPos.y - BOSS_POS_Y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    float megaRadius = GUARD_ORBIT_RADIUS + GUARD_RADIUS + 14.0f;
+    if (dist > megaRadius + 14.0f || dist < megaRadius - 22.0f) return false;
+
+    float angle = std::atan2(dy, dx);
+    float minA = std::min(g[0]->guardOrbitAngle, g[1]->guardOrbitAngle) - 0.24f;
+    float maxA = std::max(g[0]->guardOrbitAngle, g[1]->guardOrbitAngle) + 0.24f;
+    if (angle < minA || angle > maxA) return false;
+
+    // 雙護衛合體分攤傷害（等效耐久翻倍）
+    int splitDmg = (damage + 1) / 2;
+    for (int i = 0; i < 2; ++i) {
+        g[i]->shieldHp -= splitDmg;
+        g[i]->shieldFlashTimer = 0.12f;
+        if (g[i]->shieldHp <= 0) {
+            g[i]->shieldHp = 0;
+            g[i]->shieldRegenTimer = GUARD_SHIELD_REGEN_TIME;
+        }
     }
     return true;
 }
@@ -282,7 +341,6 @@ static void UpdateSniper(Enemy& e, const Vector2& playerPos, std::vector<Bullet>
 }
 
 static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& bullets, float dt) {
-    // 瀕死演出期間（hp <= 0）停止開火，僅維持震顫旋轉
     if (e.hp <= 0) {
         e.visualAngle += 18.0f * dt;
         return;
@@ -295,10 +353,13 @@ static void UpdateBoss(Enemy& e, const Vector2& playerPos, std::vector<Bullet>& 
         e.shootTimer = 0.5f;
     }
 
-    // 二階轉場無敵強化動畫期間：高速旋轉聚能、暫停射擊
+    // 二階轉場無敵強化動畫：高速旋轉聚能，結束瞬間通知發射向外衝擊波
     if (e.phase2TransitionTimer > 0.0f) {
         e.phase2TransitionTimer -= dt;
-        if (e.phase2TransitionTimer < 0.0f) e.phase2TransitionTimer = 0.0f;
+        if (e.phase2TransitionTimer <= 0.0f) {
+            e.phase2TransitionTimer = 0.0f;
+            e.phase2ShockwavePending = true;
+        }
         e.visualAngle += 190.0f * dt;
         return;
     }
@@ -415,7 +476,6 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
             UpdateSniper(e, playerPos, bullets, dt);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            // 收緊雙護衛隊形間距（±0.21 弧度），讓兩面弧形護盾在中央無縫銜接
             float slotOffset = 0.0f;
             if (totalGuards == 2) {
                 slotOffset = (guardIndex == 0) ? -0.21f : 0.21f;
@@ -475,8 +535,12 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
 static void DrawShieldArc(const Enemy& e) {
     float centerAngle = std::atan2(e.facingDir.y, e.facingDir.x);
     float halfRad = GUARD_SHIELD_HALF_ANGLE_DEG * DEG2RAD;
-    float shieldRadius = e.radius + 10.0f;
-    const int segments = 16;
+    Vector2 arcCenter = {
+        e.pos.x - e.facingDir.x * 10.0f,
+        e.pos.y - e.facingDir.y * 10.0f
+    };
+    float shieldRadius = e.radius + 22.0f;
+    const int segments = 18;
 
     if (e.shieldHp > 0) {
         float ratio = static_cast<float>(e.shieldHp) / static_cast<float>(e.maxShieldHp);
@@ -499,7 +563,7 @@ static void DrawShieldArc(const Enemy& e) {
         for (int i = 0; i <= segments; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(segments);
             float a = (centerAngle - halfRad) + t * (2.0f * halfRad);
-            Vector2 pt = { e.pos.x + std::cos(a) * shieldRadius, e.pos.y + std::sin(a) * shieldRadius };
+            Vector2 pt = { arcCenter.x + std::cos(a) * shieldRadius, arcCenter.y + std::sin(a) * shieldRadius };
             if (i == 0) startPt = pt;
             if (i == segments) endPt = pt;
             if (i > 0) {
@@ -508,8 +572,8 @@ static void DrawShieldArc(const Enemy& e) {
             }
             prev = pt;
         }
-        DrawCircleV(startPt, 3.2f, coreColor);
-        DrawCircleV(endPt, 3.2f, coreColor);
+        DrawCircleV(startPt, 3.5f, coreColor);
+        DrawCircleV(endPt, 3.5f, coreColor);
     }
     else {
         float regenProgress = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
@@ -520,7 +584,7 @@ static void DrawShieldArc(const Enemy& e) {
         for (int i = 0; i <= segments; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(segments);
             float a = (centerAngle - halfRad) + t * (2.0f * halfRad);
-            Vector2 pt = { e.pos.x + std::cos(a) * shieldRadius, e.pos.y + std::sin(a) * shieldRadius };
+            Vector2 pt = { arcCenter.x + std::cos(a) * shieldRadius, arcCenter.y + std::sin(a) * shieldRadius };
             if (i > 0) {
                 DrawLineEx(prev, pt, 2.0f, Fade(GRAY, 0.35f));
                 if (t <= regenProgress) {
@@ -638,7 +702,7 @@ static void DrawSniperModel(const Enemy& e) {
     DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), 6.5f, edgeCol);
 }
 
-static void DrawGuardModel(const Enemy& e, bool bossAlive) {
+static void DrawGuardModel(const Enemy& e, bool bossAlive, bool mergedShield) {
     if (bossAlive) {
         Vector2 bossPos = { BOSS_POS_X, BOSS_POS_Y };
         DrawLineEx(bossPos, e.pos, 4.5f, Fade(SKYBLUE, 0.12f));
@@ -676,9 +740,12 @@ static void DrawGuardModel(const Enemy& e, bool bossAlive) {
     DrawPoly(e.pos, 6, e.radius, rotDeg, bodyCol);
     DrawPolyLinesEx(e.pos, 6, e.radius, rotDeg, 2.4f, rimCol);
     DrawPoly(e.pos, 6, e.radius * 0.52f, rotDeg + 30.0f, hit ? WHITE : Color{ 45, 52, 70, 255 });
-    DrawCircleV(e.pos, 6.0f, (e.shieldHp > 0) ? SKYBLUE : ORANGE);
+    DrawCircleV(e.pos, 6.0f, (e.shieldHp > 0) ? (mergedShield ? GOLD : SKYBLUE) : ORANGE);
 
-    DrawShieldArc(e);
+    // 若未合體，畫自己的加寬弧形盾
+    if (!mergedShield) {
+        DrawShieldArc(e);
+    }
 
     float barW = e.radius * 2.2f;
     int bx = static_cast<int>(e.pos.x - barW * 0.5f);
@@ -686,7 +753,7 @@ static void DrawGuardModel(const Enemy& e, bool bossAlive) {
     DrawRectangle(bx, by, static_cast<int>(barW), 4, DARKGRAY);
     if (e.shieldHp > 0) {
         float sRatio = static_cast<float>(e.shieldHp) / static_cast<float>(e.maxShieldHp);
-        DrawRectangle(bx, by, static_cast<int>(barW * sRatio), 4, SKYBLUE);
+        DrawRectangle(bx, by, static_cast<int>(barW * sRatio), 4, mergedShield ? GOLD : SKYBLUE);
     }
     else {
         float rRatio = 1.0f - (e.shieldRegenTimer / GUARD_SHIELD_REGEN_TIME);
@@ -712,7 +779,7 @@ static void DrawBossModel(const Enemy& e) {
         Fade(auraCol, phase2 ? 0.34f : 0.24f),
         Fade(auraCol, 0.0f));
 
-    // 2. 左右兩側非受擊背景機翼（壓暗不閃白）
+    // 2. 左右兩側非受擊背景機翼
     Color wingDark = phase2 ? Color{ 28, 13, 22, 225 } : Color{ 18, 17, 34, 225 };
     Color wingMid = phase2 ? Color{ 44, 18, 30, 230 } : Color{ 28, 25, 48, 230 };
     Color wingRim = Fade(rimCol, 0.28f);
@@ -768,8 +835,8 @@ static void DrawBossModel(const Enemy& e) {
     DrawCircleV(e.pos, coreR * 0.52f, phase2 ? YELLOW : WHITE);
     DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), coreR, WHITE);
 
-    // 6. 第二階段高壓電弧
-    if (phase2 && !dying) {
+    // 6. 第二階段高壓電弧（蓄能衝擊波發射後才啟動）
+    if (phase2 && !transitioning && !dying) {
         for (int i = 0; i < 4; ++i) {
             float baseA = t * 3.8f + i * (PI * 0.5f);
             float jitter = 0.25f * std::sin(t * 27.0f + i * 2.1f);
@@ -789,14 +856,12 @@ static void DrawBossModel(const Enemy& e) {
         float progress = 1.0f - (e.phase2TransitionTimer / BOSS_PHASE2_TRANSITION_DURATION);
         float shieldPulse = 4.0f * std::sin(t * 24.0f);
 
-        // 半透明赤金無敵能量罩
         DrawCircleV(e.pos, e.radius + 18.0f + shieldPulse, Fade(GOLD, 0.16f));
         DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y),
             e.radius + 18.0f + shieldPulse, GOLD);
         DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y),
             e.radius + 14.0f + shieldPulse * 0.5f, WHITE);
 
-        // 三道向內收縮的蓄能光環
         for (int i = 0; i < 3; ++i) {
             float p = std::fmod(progress * 2.5f + i / 3.0f, 1.0f);
             float ringR = (e.radius + 95.0f) * (1.0f - p) + e.radius * 0.35f * p;
@@ -814,6 +879,16 @@ static void DrawBossModel(const Enemy& e) {
 void DrawEnemies(const std::vector<Enemy>& enemies) {
     bool bossAlive = (FindActiveBoss(enemies) != nullptr);
 
+    const Enemy* sg[2] = { nullptr, nullptr };
+    int shieldedGuards = 0;
+    for (const auto& e : enemies) {
+        if (e.active && e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            if (shieldedGuards < 2) sg[shieldedGuards] = &e;
+            ++shieldedGuards;
+        }
+    }
+    bool hasMergedShield = (shieldedGuards >= 2);
+
     for (const auto& e : enemies) {
         if (!e.active) continue;
 
@@ -824,7 +899,7 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
             DrawSniperModel(e);
         }
         else if (e.type == EnemyType::SHIELDED_GUARD) {
-            DrawGuardModel(e, bossAlive);
+            DrawGuardModel(e, bossAlive, hasMergedShield);
         }
         else if (e.type == EnemyType::BOSS) {
             DrawBossModel(e);
@@ -839,5 +914,37 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
             DrawRectangle(bx, by, static_cast<int>(barW), static_cast<int>(barH), DARKGRAY);
             DrawRectangle(bx, by, static_cast<int>(barW * ratio), static_cast<int>(barH), RED);
         }
+    }
+
+    // 雙護衛合體連攜巨盾
+    if (hasMergedShield) {
+        // 兩護衛間的連攜光束
+        DrawLineEx(sg[0]->pos, sg[1]->pos, 3.0f, Fade(GOLD, 0.55f));
+
+        float minA = std::min(sg[0]->guardOrbitAngle, sg[1]->guardOrbitAngle) - 0.24f;
+        float maxA = std::max(sg[0]->guardOrbitAngle, sg[1]->guardOrbitAngle) + 0.24f;
+        float megaR = GUARD_ORBIT_RADIUS + GUARD_RADIUS + 14.0f;
+        bool flashed = (sg[0]->shieldFlashTimer > 0.0f || sg[1]->shieldFlashTimer > 0.0f);
+        Color glowCol = flashed ? WHITE : Color{ 80, 220, 255, 255 };
+        Color coreCol = flashed ? WHITE : GOLD;
+
+        const int segs = 26;
+        Vector2 prev{};
+        Vector2 startPt{};
+        Vector2 endPt{};
+        for (int i = 0; i <= segs; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segs);
+            float a = minA + t * (maxA - minA);
+            Vector2 pt = { BOSS_POS_X + std::cos(a) * megaR, BOSS_POS_Y + std::sin(a) * megaR };
+            if (i == 0) startPt = pt;
+            if (i == segs) endPt = pt;
+            if (i > 0) {
+                DrawLineEx(prev, pt, flashed ? 14.0f : 11.0f, Fade(glowCol, 0.42f));
+                DrawLineEx(prev, pt, flashed ? 5.5f : 4.0f, coreCol);
+            }
+            prev = pt;
+        }
+        DrawCircleV(startPt, 4.5f, coreCol);
+        DrawCircleV(endPt, 4.5f, coreCol);
     }
 }
