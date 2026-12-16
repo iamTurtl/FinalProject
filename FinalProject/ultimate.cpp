@@ -406,8 +406,8 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
     const int startX = (SCREEN_WIDTH - totalW) / 2;
     const int slotY = SCREEN_HEIGHT - 54;
 
-    const int barH = 14;
-    const int barY = slotY - 22;
+    const int barH = 16;
+    const int barY = slotY - 24;
 
     bool active = IsUltimateActive(ult);
     bool ready = IsUltimateReady(ult);
@@ -454,10 +454,10 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
     DrawRectangle(startX, barY, static_cast<int>(totalW * eRatio), barH, barColor);
     DrawRectangleLines(startX, barY, totalW, barH, WHITE);
 
-    int stW = MeasureText(statusText, 12);
+    int stW = MeasureGameText(statusText, 12);
     Color textCol = (ready || active) ? BLACK : WHITE;
     if (active && eRatio < 0.35f) textCol = WHITE;
-    DrawText(statusText, startX + (totalW - stW) / 2, barY + 1, 12, textCol);
+    DrawGameText(statusText, startX + (totalW - stW) / 2, barY + 2, 12, textCol);
 
     for (int i = 0; i < 4; ++i) {
         int sx = startX + i * (slotW + gap);
@@ -472,12 +472,12 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
 
         const char* label = TextFormat("%s:%s", GetInputDisplayName(ultKeys[i]), shortNames[i]);
         int fontSize = 13;
-        int tw = MeasureText(label, fontSize);
+        int tw = MeasureGameText(label, fontSize);
         if (tw > slotW - 10) {
             fontSize = 11;
-            tw = MeasureText(label, fontSize);
+            tw = MeasureGameText(label, fontSize);
         }
-        DrawText(label, sx + (slotW - tw) / 2, slotY + (slotH - fontSize) / 2,
+        DrawGameText(label, sx + (slotW - tw) / 2, slotY + (slotH - fontSize) / 2,
             fontSize, isSelected ? WHITE : LIGHTGRAY);
 
         if (!isSelected && (ult.swapCooldownTimer > 0.0f || active)) {
@@ -487,7 +487,7 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
     }
 
     if (ult.swapCooldownTimer > 0.0f && !active) {
-        DrawText(TextFormat("SWAP CD: %.1fs", ult.swapCooldownTimer), startX, slotY - 38, 13, LIGHTGRAY);
+        DrawGameText(TextFormat("SWAP CD: %.1fs", ult.swapCooldownTimer), startX, slotY - 40, 13, LIGHTGRAY);
     }
 }
 
@@ -532,10 +532,10 @@ void DrawUltimateWheel(const UltimateSystem& ult) {
                                static_cast<float>(cardW), static_cast<float>(cardH) },
             hovered ? 3.0f : 1.5f, border);
 
-        int tw = MeasureText(titles[i], 15);
-        DrawText(titles[i], static_cast<int>(pos.x) - tw / 2, ry + 6, 15, WHITE);
-        int sw = MeasureText(subs[i], 11);
-        DrawText(subs[i], static_cast<int>(pos.x) - sw / 2, ry + 25, 11, hovered ? WHITE : LIGHTGRAY);
+        int tw = MeasureGameText(titles[i], 15);
+        DrawGameText(titles[i], static_cast<int>(pos.x) - tw / 2, ry + 5, 15, WHITE);
+        int sw = MeasureGameText(subs[i], 11);
+        DrawGameText(subs[i], static_cast<int>(pos.x) - sw / 2, ry + 25, 11, hovered ? WHITE : LIGHTGRAY);
     }
 
     DrawCircleV(c, 26.0f, Fade(Color{ 18, 22, 32, 255 }, 0.95f));
@@ -544,13 +544,13 @@ void DrawUltimateWheel(const UltimateSystem& ult) {
 
     if (ult.swapCooldownTimer > 0.0f) {
         const char* cdTxt = TextFormat("%.1fs", ult.swapCooldownTimer);
-        int w = MeasureText(cdTxt, 13);
-        DrawText(cdTxt, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 7, 13, RED);
+        int w = MeasureGameText(cdTxt, 13);
+        DrawGameText(cdTxt, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 7, 13, RED);
     }
     else {
         const char* label = (ult.wheelHoverIndex == -1) ? "CANCEL" : "SELECT";
-        int w = MeasureText(label, 11);
-        DrawText(label, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 6, 11,
+        int w = MeasureGameText(label, 11);
+        DrawGameText(label, static_cast<int>(c.x) - w / 2, static_cast<int>(c.y) - 6, 11,
             (ult.wheelHoverIndex == -1) ? LIGHTGRAY : YELLOW);
     }
 }

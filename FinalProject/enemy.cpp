@@ -200,7 +200,6 @@ void DamageMergedGuardShield(std::vector<Enemy>& enemies, int damage) {
     }
     if (count < 2) return;
 
-    // 兩隻護衛共用同一個合體血池，同步扣血、同步破盾並同時進入再生計時
     int total = g[0]->shieldHp + g[1]->shieldHp - damage;
     if (total <= 0) {
         for (int i = 0; i < 2; ++i) {
@@ -555,7 +554,7 @@ void UpdateEnemies(std::vector<Enemy>& enemies, const Vector2& playerPos,
         }
     }
 
-    // 若場上 2 隻護衛皆持有護盾（合體狀態），自動平衡成共享血池避免其中一隻先破盾
+    // 合體護盾共享血池自動平衡
     Enemy* sg[2] = { nullptr, nullptr };
     int shieldedCount = 0;
     for (auto& e : enemies) {
@@ -914,9 +913,9 @@ static void DrawBossModel(const Enemy& e) {
         }
 
         const char* invLabel = "OVERDRIVE CHARGING [INVULNERABLE]";
-        int tw = MeasureText(invLabel, 14);
-        DrawText(invLabel, static_cast<int>(e.pos.x) - tw / 2,
-            static_cast<int>(e.pos.y + e.radius + 26.0f), 14, GOLD);
+        int tw = MeasureGameText(invLabel, 15);
+        DrawGameText(invLabel, static_cast<int>(e.pos.x) - tw / 2,
+            static_cast<int>(e.pos.y + e.radius + 26.0f), 15, GOLD);
     }
 }
 
@@ -960,7 +959,7 @@ void DrawEnemies(const std::vector<Enemy>& enemies) {
         }
     }
 
-    // 雙護衛合體連攜巨盾（共享耐久低於 40% 時轉橘黃警示）
+    // 雙護衛合體連攜巨盾
     if (hasMergedShield) {
         float sharedRatio = static_cast<float>(sg[0]->shieldHp + sg[1]->shieldHp) /
             static_cast<float>(sg[0]->maxShieldHp + sg[1]->maxShieldHp);

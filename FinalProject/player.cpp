@@ -240,9 +240,9 @@ static void DrawPlayerOverheadBars(const Player& player) {
 
     if (player.ultInvulnTimer > 0.0f) {
         const char* invText = TextFormat("INVULN %.1fs", player.ultInvulnTimer);
-        int tw = MeasureText(invText, 11);
-        int ty = flipBelow ? (dashY + dashH + 4) : (topY - 14);
-        DrawText(invText, static_cast<int>(player.pos.x) - tw / 2, ty, 11, Color{ 130, 245, 255, 255 });
+        int tw = MeasureGameText(invText, 12);
+        int ty = flipBelow ? (dashY + dashH + 4) : (topY - 15);
+        DrawGameText(invText, static_cast<int>(player.pos.x) - tw / 2, ty, 12, Color{ 130, 245, 255, 255 });
     }
 }
 

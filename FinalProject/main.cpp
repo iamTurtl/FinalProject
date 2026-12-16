@@ -475,19 +475,20 @@ static bool DrawTechButton(Rectangle rect, const char* label, int fontSize,
     DrawRectangle(static_cast<int>(rect.x), static_cast<int>(rect.y),
         4, static_cast<int>(rect.height), (hovered || highlighted) ? accent : Fade(accent, 0.6f));
 
-    int tw = MeasureText(label, fontSize);
+    int tw = MeasureGameText(label, fontSize);
     int tx = static_cast<int>(rect.x + (rect.width - tw) * 0.5f);
     int ty = static_cast<int>(rect.y + (rect.height - fontSize) * 0.5f);
-    DrawText(label, tx, ty, fontSize, (hovered || highlighted) ? WHITE : Color{ 220, 232, 248, 255 });
+    DrawGameText(label, tx, ty, fontSize, (hovered || highlighted) ? WHITE : Color{ 220, 232, 248, 255 });
 
     return clicked;
 }
 
 static bool DrawVolumeSlider(int sliderId, int& activeSlider, const char* label,
     float x, float y, float width, float& value, Color fillCol) {
-    DrawText(label, static_cast<int>(x), static_cast<int>(y - 24), 17, WHITE);
-    DrawText(TextFormat("%d%%", static_cast<int>(std::round(value * 100.0f))),
-        static_cast<int>(x + width - 48), static_cast<int>(y - 24), 17, fillCol);
+    DrawGameText(label, static_cast<int>(x), static_cast<int>(y - 24), 17, WHITE);
+    const char* pct = TextFormat("%d%%", static_cast<int>(std::round(value * 100.0f)));
+    int pctW = MeasureGameText(pct, 17);
+    DrawGameText(pct, static_cast<int>(x + width - pctW), static_cast<int>(y - 24), 17, fillCol);
 
     Rectangle track = { x, y, width, 16.0f };
     Rectangle hitBox = { x - 8.0f, y - 10.0f, width + 16.0f, 36.0f };
@@ -572,15 +573,13 @@ static void DrawVerticalScrollbar(int scrollbarId, int& activeSlider, Rectangle 
         0.5f, 6, (dragging || hovered) ? WHITE : accent);
 }
 
-// HOW TO PLAY 專用：分區大標題
 static void DrawGuideSectionHeader(float x, float y, float width, const char* title, Color accent, Rectangle clip) {
     if (y + 44.0f < clip.y || y > clip.y + clip.height) return;
     DrawRectangle(static_cast<int>(x), static_cast<int>(y + 8), 5, 24, accent);
-    DrawText(title, static_cast<int>(x + 15), static_cast<int>(y + 9), 22, accent);
+    DrawGameText(title, static_cast<int>(x + 15), static_cast<int>(y + 9), 22, accent);
     DrawLineEx({ x, y + 38.0f }, { x + width, y + 38.0f }, 1.5f, Fade(accent, 0.42f));
 }
 
-// HOW TO PLAY 專用：帶按鍵徽章的放大說明卡片
 static void DrawGuideKeyCard(float x, float y, float width, float height,
     const char* keyBadge, const char* title, const char* desc,
     Color accent, Rectangle clip) {
@@ -591,33 +590,30 @@ static void DrawGuideKeyCard(float x, float y, float width, float height,
     DrawRectangleLinesEx(card, 1.2f, Fade(accent, 0.35f));
     DrawRectangle(static_cast<int>(x), static_cast<int>(y), 4, static_cast<int>(height), accent);
 
-    // 左側按鍵徽章
     Rectangle badge = { x + 16.0f, y + (height - 38.0f) * 0.5f, 178.0f, 38.0f };
     DrawRectangleRec(badge, Fade(accent, 0.16f));
     DrawRectangleLinesEx(badge, 1.5f, accent);
 
     int fs = 18;
-    while (fs > 11 && MeasureText(keyBadge, fs) > static_cast<int>(badge.width) - 14) {
+    while (fs > 11 && MeasureGameText(keyBadge, fs) > static_cast<int>(badge.width) - 14) {
         --fs;
     }
-    int kw = MeasureText(keyBadge, fs);
-    DrawText(keyBadge,
+    int kw = MeasureGameText(keyBadge, fs);
+    DrawGameText(keyBadge,
         static_cast<int>(badge.x + (badge.width - kw) * 0.5f),
         static_cast<int>(badge.y + (badge.height - fs) * 0.5f),
         fs, WHITE);
 
-    // 右側放大標題與說明（自動防溢出縮放）
     float textX = x + 212.0f;
     int maxTextW = static_cast<int>(width) - 226;
     int descFs = 17;
-    while (descFs > 12 && MeasureText(desc, descFs) > maxTextW) {
+    while (descFs > 12 && MeasureGameText(desc, descFs) > maxTextW) {
         --descFs;
     }
-    DrawText(title, static_cast<int>(textX), static_cast<int>(y + 10), 20, WHITE);
-    DrawText(desc, static_cast<int>(textX), static_cast<int>(y + 37), descFs, Color{ 195, 210, 230, 255 });
+    DrawGameText(title, static_cast<int>(textX), static_cast<int>(y + 10), 20, WHITE);
+    DrawGameText(desc, static_cast<int>(textX), static_cast<int>(y + 37), descFs, Color{ 195, 210, 230, 255 });
 }
 
-// HOW TO PLAY 專用：帶實物圖示的掉落物說明卡片
 static void DrawGuidePickupCard(float x, float y, float width, float height,
     int pickupKind, const char* title, const char* desc,
     Color accent, Rectangle clip) {
@@ -640,28 +636,27 @@ static void DrawGuidePickupCard(float x, float y, float width, float height,
     else if (pickupKind == 1) {
         DrawPoly(ic, 6, r + 1.0f, 30.0f, Color{ 14, 34, 52, 255 });
         DrawPolyLinesEx(ic, 6, r + 1.0f, 30.0f, 2.4f, SKYBLUE);
-        int tw = MeasureText("S", 16);
-        DrawText("S", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, WHITE);
+        int tw = MeasureGameText("S", 16);
+        DrawGameText("S", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, WHITE);
     }
     else if (pickupKind == 2) {
         DrawPoly(ic, 4, r + 2.0f, 0.0f, Color{ 52, 26, 12, 255 });
         DrawPolyLinesEx(ic, 4, r + 2.0f, 0.0f, 2.4f, ORANGE);
-        int tw = MeasureText("R", 16);
-        DrawText("R", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, YELLOW);
+        int tw = MeasureGameText("R", 16);
+        DrawGameText("R", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, YELLOW);
     }
     else {
         DrawPoly(ic, 8, r + 1.0f, 22.5f, Color{ 52, 40, 12, 255 });
         DrawPolyLinesEx(ic, 8, r + 1.0f, 22.5f, 2.4f, GOLD);
-        int tw = MeasureText("2X", 14);
-        DrawText("2X", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 7, 14, WHITE);
+        int tw = MeasureGameText("2X", 14);
+        DrawGameText("2X", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 7, 14, WHITE);
     }
 
     float textX = x + 90.0f;
-    DrawText(title, static_cast<int>(textX), static_cast<int>(y + 10), 20, accent);
-    DrawText(desc, static_cast<int>(textX), static_cast<int>(y + 36), 18, Color{ 210, 222, 238, 255 });
+    DrawGameText(title, static_cast<int>(textX), static_cast<int>(y + 10), 20, accent);
+    DrawGameText(desc, static_cast<int>(textX), static_cast<int>(y + 36), 18, Color{ 210, 222, 238, 255 });
 }
 
-// HOW TO PLAY 專用：兩行放大機制說明卡片
 static void DrawGuideMechanicCard(float x, float y, float width, float height,
     const char* title, const char* line1, const char* line2,
     Color accent, Rectangle clip) {
@@ -675,12 +670,12 @@ static void DrawGuideMechanicCard(float x, float y, float width, float height,
     int maxW = static_cast<int>(width) - 36;
     int fs1 = 17;
     int fs2 = 17;
-    while (fs1 > 12 && MeasureText(line1, fs1) > maxW) --fs1;
-    while (fs2 > 12 && MeasureText(line2, fs2) > maxW) --fs2;
+    while (fs1 > 12 && MeasureGameText(line1, fs1) > maxW) --fs1;
+    while (fs2 > 12 && MeasureGameText(line2, fs2) > maxW) --fs2;
 
-    DrawText(title, static_cast<int>(x + 20), static_cast<int>(y + 10), 20, accent);
-    DrawText(line1, static_cast<int>(x + 20), static_cast<int>(y + 38), fs1, WHITE);
-    DrawText(line2, static_cast<int>(x + 20), static_cast<int>(y + 62), fs2, Color{ 195, 210, 230, 255 });
+    DrawGameText(title, static_cast<int>(x + 20), static_cast<int>(y + 10), 20, accent);
+    DrawGameText(line1, static_cast<int>(x + 20), static_cast<int>(y + 38), fs1, WHITE);
+    DrawGameText(line2, static_cast<int>(x + 20), static_cast<int>(y + 62), fs2, Color{ 195, 210, 230, 255 });
 }
 
 static int* GetKeyBindingSlot(KeyBindings& keys, int index) {
@@ -821,12 +816,12 @@ static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
     int px = SCREEN_WIDTH - 235;
     int py = godMode ? 124 : 96;
     DrawTechPanel(px, py, 215, 114, Fade(Color{ 10, 15, 28, 255 }, 0.84f), GREEN);
-    DrawText(TextFormat("TELEMETRY [%s]", GetInputDisplayName(keys.debug)), px + 10, py + 8, 13, GREEN);
-    DrawText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
+    DrawGameText(TextFormat("TELEMETRY [%s]", GetInputDisplayName(keys.debug)), px + 10, py + 8, 13, GREEN);
+    DrawGameText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
         px + 10, py + 30, 13, WHITE);
-    DrawText(TextFormat("Bullets:   %d", static_cast<int>(bullets.size())), px + 10, py + 50, 13, SKYBLUE);
-    DrawText(TextFormat("Enemies:   %d", static_cast<int>(enemies.size())), px + 10, py + 68, 13, ORANGE);
-    DrawText(TextFormat("Particles: %d", static_cast<int>(particles.size())), px + 10, py + 86, 13, GOLD);
+    DrawGameText(TextFormat("Bullets:   %d", static_cast<int>(bullets.size())), px + 10, py + 50, 13, SKYBLUE);
+    DrawGameText(TextFormat("Enemies:   %d", static_cast<int>(enemies.size())), px + 10, py + 68, 13, ORANGE);
+    DrawGameText(TextFormat("Particles: %d", static_cast<int>(particles.size())), px + 10, py + 86, 13, GOLD);
 }
 
 // ============================================================
@@ -1027,15 +1022,15 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
     DrawRectangleLines(20, 20, 220, 20, WHITE);
-    DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 23, 15, BLACK);
+    DrawGameText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 22, 15, BLACK);
 
     DrawRectangle(20, 48, 220, 16, DARKGRAY);
     if (player.shieldLayers > 0) {
         DrawRectangle(20, 48, 220, 16, Color{ 90, 225, 255, 255 });
     }
     DrawRectangleLines(20, 48, 220, 16, WHITE);
-    DrawText(player.shieldLayers > 0 ? "SHIELD LAYER: 1/1 [ACTIVE]" : "SHIELD LAYER: 0/1 [BROKEN]",
-        28, 50, 12, player.shieldLayers > 0 ? BLACK : LIGHTGRAY);
+    DrawGameText(player.shieldLayers > 0 ? "SHIELD: ACTIVE" : "SHIELD: BROKEN",
+        28, 49, 12, player.shieldLayers > 0 ? BLACK : LIGHTGRAY);
 
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
@@ -1043,10 +1038,10 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawRectangle(20, 72, 220, 14, DARKGRAY);
     DrawRectangle(20, 72, static_cast<int>(220 * dashReady), 14, (dashReady >= 1.0f) ? YELLOW : ORANGE);
     DrawRectangleLines(20, 72, 220, 14, WHITE);
-    DrawText((dashReady >= 1.0f)
+    DrawGameText((dashReady >= 1.0f)
         ? TextFormat("DASH READY [%s]", GetInputDisplayName(k.dash))
         : "DASH RECHARGING...",
-        28, 73, 12, BLACK);
+        28, 72, 12, BLACK);
 
     int buffY = 94;
     if (player.twinShotTimer > 0.0f) {
@@ -1054,7 +1049,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawRectangle(20, buffY, 220, 15, DARKGRAY);
         DrawRectangle(20, buffY, static_cast<int>(220 * r), 15, GOLD);
         DrawRectangleLines(20, buffY, 220, 15, WHITE);
-        DrawText(TextFormat("TWIN BARREL  %.1fs", player.twinShotTimer), 28, buffY + 1, 12, BLACK);
+        DrawGameText(TextFormat("TWIN BARREL  %.1fs", player.twinShotTimer), 28, buffY + 1, 12, BLACK);
         buffY += 20;
     }
     if (player.rapidFireTimer > 0.0f) {
@@ -1062,26 +1057,26 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawRectangle(20, buffY, 220, 15, DARKGRAY);
         DrawRectangle(20, buffY, static_cast<int>(220 * r), 15, ORANGE);
         DrawRectangleLines(20, buffY, 220, 15, WHITE);
-        DrawText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
+        DrawGameText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
     }
 
-    DrawText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 235, 20, 24, WHITE);
+    DrawGameText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 235, 20, 24, WHITE);
     if (sandboxMode) {
-        DrawText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
+        DrawGameText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
     }
     else {
-        DrawText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
+        DrawGameText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
             SCREEN_WIDTH - 235, 50, 15, settings.magnetAssist ? SKYBLUE : LIGHTGRAY);
     }
-    DrawText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(k.mute),
+    DrawGameText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(k.mute),
         settings.muted ? "MUTED" : "ON"),
         SCREEN_WIDTH - 235, 70, 13, settings.muted ? GRAY : GREEN);
 
     if (godMode) {
         DrawRectangle(SCREEN_WIDTH - 235, 90, 215, 24, Fade(GOLD, 0.22f));
         DrawRectangleLines(SCREEN_WIDTH - 235, 90, 215, 24, GOLD);
-        DrawText(TextFormat("GOD MODE [%s]: ON", GetInputDisplayName(k.demoGodMode)),
-            SCREEN_WIDTH - 222, 95, 15, GOLD);
+        DrawGameText(TextFormat("GOD MODE [%s]: ON", GetInputDisplayName(k.demoGodMode)),
+            SCREEN_WIDTH - 222, 94, 15, GOLD);
     }
 
     const Enemy* boss = FindActiveBoss(enemies);
@@ -1100,51 +1095,51 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 
         const char* bossLabel = TextFormat(phase2 ? "APEX CORE [PHASE 2]  %d / %d" : "APEX CORE [PHASE 1]  %d / %d",
             boss->hp, boss->maxHp);
-        DrawText(bossLabel, bx + 12, by + 4, 15, WHITE);
+        DrawGameText(bossLabel, bx + 12, by + 3, 15, WHITE);
     }
 
     if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
         int fontSize = 34;
-        int textW = MeasureText(arena.bannerText, fontSize);
-        DrawText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 265, fontSize, Fade(arena.bannerColor, 0.92f));
+        int textW = MeasureGameText(arena.bannerText, fontSize);
+        DrawGameText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 265, fontSize, Fade(arena.bannerColor, 0.92f));
     }
 
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 224;
         DrawTechPanel(panelX, panelY, 304, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
-        DrawText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
-        DrawText(TextFormat("[%s] Spawn Chaser", GetInputDisplayName(k.demoSpawnChaser)),
+        DrawGameText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
+        DrawGameText(TextFormat("[%s] Spawn Chaser", GetInputDisplayName(k.demoSpawnChaser)),
             panelX + 10, panelY + 30, 13, LIGHTGRAY);
-        DrawText(TextFormat("[%s] Toggle God Mode (Invincible)", GetInputDisplayName(k.demoGodMode)),
+        DrawGameText(TextFormat("[%s] Toggle God Mode", GetInputDisplayName(k.demoGodMode)),
             panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
-        DrawText(TextFormat("[%s] Spawn Sniper", GetInputDisplayName(k.demoSpawnSniper)),
+        DrawGameText(TextFormat("[%s] Spawn Sniper", GetInputDisplayName(k.demoSpawnSniper)),
             panelX + 10, panelY + 66, 13, LIGHTGRAY);
-        DrawText(TextFormat("[%s] Spawn Shielded Guard", GetInputDisplayName(k.demoSpawnGuard)),
+        DrawGameText(TextFormat("[%s] Spawn Shielded Guard", GetInputDisplayName(k.demoSpawnGuard)),
             panelX + 10, panelY + 84, 13, LIGHTGRAY);
-        DrawText(TextFormat("[%s] Spawn Boss / Boss Phase 2", GetInputDisplayName(k.demoBossPhase2)),
+        DrawGameText(TextFormat("[%s] Spawn Boss / Boss Phase 2", GetInputDisplayName(k.demoBossPhase2)),
             panelX + 10, panelY + 102, 13, LIGHTGRAY);
-        DrawText(TextFormat("[%s] Full HP & 1-Layer Shield", GetInputDisplayName(k.demoFullHealOrGuard)),
+        DrawGameText(TextFormat("[%s] Full HP & Shield", GetInputDisplayName(k.demoFullHealOrGuard)),
             panelX + 10, panelY + 120, 13, SKYBLUE);
-        DrawText(TextFormat("[%s] Spawn All 4 Pickups", GetInputDisplayName(k.demoSpawnPickups)),
+        DrawGameText(TextFormat("[%s] Spawn All 4 Drops", GetInputDisplayName(k.demoSpawnPickups)),
             panelX + 10, panelY + 138, 13, LIGHTGRAY);
-        DrawText(TextFormat("[%s] Instant Full Ult Energy", GetInputDisplayName(k.demoFullUlt)),
+        DrawGameText(TextFormat("[%s] Instant Full Ult Energy", GetInputDisplayName(k.demoFullUlt)),
             panelX + 10, panelY + 156, 13, GOLD);
-        DrawText(TextFormat("[%s] Clear All Enemies & Bullets", GetInputDisplayName(k.demoClearArena)),
+        DrawGameText(TextFormat("[%s] Clear All Enemies & Bullets", GetInputDisplayName(k.demoClearArena)),
             panelX + 10, panelY + 174, 13, RED);
-        DrawText(TextFormat("[%s] Toggle Telemetry & Hitboxes", GetInputDisplayName(k.debug)),
+        DrawGameText(TextFormat("[%s] Toggle Telemetry & Hitboxes", GetInputDisplayName(k.debug)),
             panelX + 10, panelY + 190, 13, showDebug ? GREEN : LIGHTGRAY);
     }
     else {
-        const char* hint = TextFormat("[%s] God  [%s] Phase2  [%s] Guard  [%s] Pickups  [%s] Ult  [%s] Debug",
+        const char* hint = TextFormat("[%s] God  [%s] Phase2  [%s] Guard  [%s] Drops  [%s] Ult  [%s] Debug",
             GetInputDisplayName(k.demoGodMode),
             GetInputDisplayName(k.demoBossPhase2),
             GetInputDisplayName(k.demoFullHealOrGuard),
             GetInputDisplayName(k.demoSpawnPickups),
             GetInputDisplayName(k.demoFullUlt),
             GetInputDisplayName(k.debug));
-        int hw = MeasureText(hint, 14);
-        DrawText(hint, SCREEN_WIDTH - hw - 18, SCREEN_HEIGHT - 22, 14, GRAY);
+        int hw = MeasureGameText(hint, 14);
+        DrawGameText(hint, SCREEN_WIDTH - hw - 18, SCREEN_HEIGHT - 22, 14, GRAY);
     }
 }
 
@@ -1153,13 +1148,13 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 // ============================================================
 static int DrawMainMenuUI(const GameSettings& settings) {
     const char* title = "PHANTOM DASH";
-    int titleW = MeasureText(title, 62);
-    DrawText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 108, 62, Fade(BLUE, 0.55f));
-    DrawText(title, (SCREEN_WIDTH - titleW) / 2, 104, 62, Color{ 115, 225, 255, 255 });
+    int titleW = MeasureGameText(title, 62);
+    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 108, 62, Fade(BLUE, 0.55f));
+    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2, 104, 62, Color{ 115, 225, 255, 255 });
 
     const char* sub = "DEEP SPACE BULLET-HELL BOSS ARENA";
-    int subW = MeasureText(sub, 20);
-    DrawText(sub, (SCREEN_WIDTH - subW) / 2, 174, 20, LIGHTGRAY);
+    int subW = MeasureGameText(sub, 20);
+    DrawGameText(sub, (SCREEN_WIDTH - subW) / 2, 174, 20, LIGHTGRAY);
 
     int cardW = 420;
     int cardH = 345;
@@ -1180,8 +1175,8 @@ static int DrawMainMenuUI(const GameSettings& settings) {
     const char* footer = TextFormat("MODE: %s   |   AUDIO: %s   |   View Controls in SETTINGS",
         settings.magnetAssist ? "EASY (MAGNET)" : "NORMAL",
         settings.muted ? "MUTED" : "ON");
-    int fw = MeasureText(footer, 15);
-    DrawText(footer, (SCREEN_WIDTH - fw) / 2, 620, 15, GRAY);
+    int fw = MeasureGameText(footer, 15);
+    DrawGameText(footer, (SCREEN_WIDTH - fw) / 2, 620, 15, GRAY);
 
     return action;
 }
@@ -1200,7 +1195,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
     bool uiEnabled = !suppressUiClick && (rebindingIndex == -1);
 
-    DrawText("SETTINGS", px + 28, py + 22, 32, Color{ 115, 225, 255, 255 });
+    DrawGameText("SETTINGS", px + 28, py + 22, 32, Color{ 115, 225, 255, 255 });
 
     const char* tabLabels[3] = { "AUDIO & GAME", "KEYBINDINGS", "HOW TO PLAY" };
     const Color tabColors[3] = { SKYBLUE, GOLD, GREEN };
@@ -1253,8 +1248,8 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
         DrawLine(px + 60, py + 362, px + pw - 60, py + 362, Fade(WHITE, 0.16f));
 
-        DrawText("GAMEPLAY ASSIST", px + 90, py + 386, 18, SKYBLUE);
-        DrawText("Auto-pull nearby drops toward your ship (recommended for Easy mode).",
+        DrawGameText("GAMEPLAY ASSIST", px + 90, py + 386, 18, SKYBLUE);
+        DrawGameText("Auto-pull nearby drops toward your ship (recommended for Easy mode).",
             px + 90, py + 414, 15, LIGHTGRAY);
 
         if (DrawTechButton({ static_cast<float>(px + 90), static_cast<float>(py + 448), 320.0f, 44.0f },
@@ -1294,11 +1289,11 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             DrawRectangleLines(px + 34, py + 82, pw - 68, 30, GOLD);
             const char* prompt = TextFormat("BINDING [%s]: Press any Key or Mouse Button  (ESC to Cancel)",
                 GetKeyBindingLabel(rebindingIndex));
-            int pwTxt = MeasureText(prompt, 16);
-            DrawText(prompt, px + (pw - pwTxt) / 2, py + 89, 16, YELLOW);
+            int pwTxt = MeasureGameText(prompt, 16);
+            DrawGameText(prompt, px + (pw - pwTxt) / 2, py + 89, 16, YELLOW);
         }
         else {
-            DrawText("Click any binding to assign a Keyboard Key or Mouse Button.  Use Mouse Wheel to scroll.",
+            DrawGameText("Click any binding to assign a Keyboard Key or Mouse Button.  Use Mouse Wheel to scroll.",
                 px + 36, py + 88, 16, LIGHTGRAY);
         }
 
@@ -1336,7 +1331,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         float curY = viewRect.y + 10.0f - keybindScroll;
         for (int s = 0; s < 4; ++s) {
             if (curY + headerH >= viewRect.y && curY <= viewRect.y + viewRect.height) {
-                DrawText(sections[s].title, static_cast<int>(viewRect.x + 18), static_cast<int>(curY + 8),
+                DrawGameText(sections[s].title, static_cast<int>(viewRect.x + 18), static_cast<int>(curY + 8),
                     16, sections[s].color);
                 DrawLine(static_cast<int>(viewRect.x + 16), static_cast<int>(curY + 30),
                     static_cast<int>(viewRect.x + viewRect.width - 16), static_cast<int>(curY + 30),
@@ -1353,7 +1348,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
                     DrawRectangleRec(rowBg, listening ? Fade(GOLD, 0.16f)
                         : (rowHover ? Fade(SKYBLUE, 0.10f) : Fade(Color{ 18, 25, 44, 255 }, 0.65f)));
 
-                    DrawText(GetKeyBindingLabel(i), static_cast<int>(rowBg.x + 18), static_cast<int>(rowBg.y + 12),
+                    DrawGameText(GetKeyBindingLabel(i), static_cast<int>(rowBg.x + 18), static_cast<int>(rowBg.y + 12),
                         18, WHITE);
 
                     int* slot = GetKeyBindingSlot(settings.keys, i);
@@ -1382,13 +1377,13 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
 
-        DrawText("Fixed Controls: Mouse = Aim  |  ESC = Pause / Back", px + 292, py + ph - 51, 14, GRAY);
+        DrawGameText("Fixed Controls: Mouse = Aim  |  ESC = Pause / Back", px + 292, py + ph - 51, 14, GRAY);
     }
     // === 分頁 2：放大、滾輪捲動式 HOW TO PLAY ===
     else {
         const KeyBindings& k = settings.keys;
 
-        DrawText("Scroll with Mouse Wheel or drag the scrollbar to view all controls & mechanics.",
+        DrawGameText("Scroll with Mouse Wheel or drag the scrollbar to view all controls & mechanics.",
             px + 36, py + 86, 17, LIGHTGRAY);
 
         Rectangle viewRect = {
@@ -1398,7 +1393,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             406.0f
         };
 
-        // 精確計算 5 大分區總高度
         const float secHeaderH = 46.0f;
         const float keyCardH = 64.0f;
         const float keyStep = 72.0f;
@@ -1413,7 +1407,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             + (secHeaderH + 4.0f * keyStep + secGap) // 2. 4 Tactical Ultimates (4 cards)
             + (secHeaderH + 4.0f * pickupStep + secGap) // 3. Field Drops (4 cards)
             + (secHeaderH + 3.0f * mechStep + secGap) // 4. Combat & Boss Mechanics (3 cards)
-            + (secHeaderH + 5.0f * keyStep + 10.0f); // 5. System & Showcase (5 cards)
+            + (secHeaderH + 4.0f * keyStep + 10.0f); // 5. System & Showcase (4 cards)
 
         float maxScroll = contentHeight - viewRect.height;
         if (maxScroll < 0.0f) maxScroll = 0.0f;
@@ -1470,7 +1464,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             TextFormat("HOLD %s", GetInputDisplayName(k.ultWheel)),
             "Tactical Slow-Mo Wheel",
-            "Slow time to 12% and aim mouse to switch ultimates.",
+            "Hold to open the wheel and aim mouse to switch ultimates.",
             GOLD, viewRect);
         curY += keyStep;
 
@@ -1478,55 +1472,55 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             TextFormat("%s / %s", GetInputDisplayName(k.ultCastPrimary),
                 GetInputDisplayName(k.ultCastAlt)),
             "Cast Selected Ultimate",
-            "Unleash ultimate ability when energy reaches 100%.",
+            "Unleash your selected ultimate ability when ready.",
             GOLD, viewRect);
         curY += keyStep + secGap;
 
-        // --- Section 2: 四大戰術大招（已移除 UP/RIGHT/DOWN/LEFT 標示） ---
+        // --- Section 2: 四大戰術大招 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "2. FOUR TACTICAL ULTIMATES", GOLD, viewRect);
         curY += secHeaderH;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             GetInputDisplayName(k.ult1),
-            "CHRONO AEGIS  (4.5s)",
-            "Slows enemies & bullets to 25% + 4.5s invulnerability.",
+            "CHRONO AEGIS",
+            "Slows down time and grants invulnerability for 4.5 seconds.",
             SKYBLUE, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             GetInputDisplayName(k.ult2),
-            "NOVA PULSE  (Instant)",
-            "Clears all enemy bullets, knocks foes back & breaks shields.",
+            "NOVA PULSE",
+            "Instantly clears enemy bullets, knocks foes back & breaks shields.",
             ORANGE, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             GetInputDisplayName(k.ult3),
-            "AEGIS RESTORE  (4.0s)",
-            "Restores full HP & 1-Layer Shield + 4.0s invulnerability.",
+            "AEGIS RESTORE",
+            "Restores full HP, grants a shield, and gives 4.0s invulnerability.",
             GREEN, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             GetInputDisplayName(k.ult4),
-            "HYPER LASER  (2.2s)",
-            "Fires a piercing plasma beam that melts enemy shields.",
+            "HYPER LASER",
+            "Fires a 2.2s piercing plasma beam that melts enemy shields.",
             MAGENTA, viewRect);
         curY += keyStep + secGap;
 
-        // --- Section 3: 場上掉落物（含實物圖示） ---
-        DrawGuideSectionHeader(cardX, curY, cardW, "3. FIELD DROPS (PICKUPS)", GREEN, viewRect);
+        // --- Section 3: 場上掉落物 ---
+        DrawGuideSectionHeader(cardX, curY, cardW, "3. FIELD DROPS", GREEN, viewRect);
         curY += secHeaderH;
 
         DrawGuidePickupCard(cardX, curY, cardW, pickupCardH, 0,
             "HEALTH PACK  [HP]",
-            "Restores 20 HP immediately when collected.",
+            "Restores a small amount of HP when collected.",
             GREEN, viewRect);
         curY += pickupStep;
 
         DrawGuidePickupCard(cardX, curY, cardW, pickupCardH, 1,
             "SHIELD CELL  [S]",
-            "Recharges your 1-Layer Energy Shield to active.",
+            "Grants or recharges your energy shield.",
             SKYBLUE, viewRect);
         curY += pickupStep;
 
@@ -1547,15 +1541,15 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         curY += secHeaderH;
 
         DrawGuideMechanicCard(cardX, curY, cardW, mechCardH,
-            "1-LAYER ENERGY SHIELD",
+            "ENERGY SHIELD",
             "Absorbs 1 hit, clears nearby enemy bullets & knocks foes back.",
-            "Grants 1.6s of invulnerability right after breaking.",
+            "Grants brief invulnerability right after breaking.",
             SKYBLUE, viewRect);
         curY += mechStep;
 
         DrawGuideMechanicCard(cardX, curY, cardW, mechCardH,
             "APEX CORE  -  BOSS PHASE 2 OVERDRIVE",
-            "At 50% HP, Boss enters an invulnerable 1.8s energy charge.",
+            "At 50% HP, Boss enters a brief invulnerable energy charge.",
             "Ends in a shockwave that breaks your shield (triggers shield invuln).",
             RED, viewRect);
         curY += mechStep;
@@ -1567,13 +1561,13 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += mechStep + secGap;
 
-        // --- Section 5: 系統與展示快捷鍵（F10 與 F2 已獨立拆開） ---
+        // --- Section 5: 系統與展示快捷鍵 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "5. SYSTEM & SHOWCASE SHORTCUTS", LIGHTGRAY, viewRect);
         curY += secHeaderH;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             "ESC",
-            "Pause / Back  (Fixed)",
+            "Pause / Back",
             "Pause combat anytime, or return to previous menu.",
             LIGHTGRAY, viewRect);
         curY += keyStep;
@@ -1594,23 +1588,16 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
             GetInputDisplayName(k.demoGodMode),
-            "God Mode  (Invincible)",
+            "God Mode",
             "Toggle invincibility for testing and demo showcase.",
             GOLD, viewRect);
-        curY += keyStep;
-
-        DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            "SANDBOX",
-            "Demo Sandbox Keys",
-            "Spawn enemies, pickups, or refill ult (see KEYBINDINGS).",
-            ORANGE, viewRect);
 
         EndScissorMode();
 
         Rectangle sbTrack = { viewRect.x + viewRect.width + 12.0f, viewRect.y, 14.0f, viewRect.height };
         DrawVerticalScrollbar(11, activeSlider, sbTrack, contentHeight, howToPlayScroll, GREEN, uiEnabled);
 
-        DrawText("Tip: All key badges above update automatically when you rebind keys.",
+        DrawGameText("Tip: All key badges above update automatically when you rebind keys.",
             px + 36, py + ph - 50, 15, GRAY);
     }
 
@@ -1636,16 +1623,16 @@ static int DrawEndScreenCardUI(bool victory, int score, const ArenaManager& aren
     DrawTechPanel(cx, cy, cw, ch, Fade(Color{ 12, 16, 30, 255 }, 0.94f), theme);
 
     const char* heading = victory ? "VICTORY - CORE DESTROYED" : "MISSION FAILED";
-    int hw = MeasureText(heading, 32);
-    DrawText(heading, (SCREEN_WIDTH - hw) / 2, cy + 26, 32, theme);
+    int hw = MeasureGameText(heading, 32);
+    DrawGameText(heading, (SCREEN_WIDTH - hw) / 2, cy + 26, 32, theme);
 
     DrawLine(cx + 35, cy + 74, cx + cw - 35, cy + 74, Fade(theme, 0.45f));
 
     int mins = static_cast<int>(arena.elapsedTime) / 60;
     int secs = static_cast<int>(arena.elapsedTime) % 60;
-    DrawText(TextFormat("FINAL SCORE:      %d", score), cx + 95, cy + 98, 22, WHITE);
-    DrawText(TextFormat("COMBAT TIME:      %02d:%02d", mins, secs), cx + 95, cy + 132, 22, SKYBLUE);
-    DrawText(TextFormat("MINIONS CLEARED:  %d", arena.enemiesDefeated), cx + 95, cy + 166, 22, LIGHTGRAY);
+    DrawGameText(TextFormat("FINAL SCORE:      %d", score), cx + 95, cy + 98, 22, WHITE);
+    DrawGameText(TextFormat("COMBAT TIME:      %02d:%02d", mins, secs), cx + 95, cy + 132, 22, SKYBLUE);
+    DrawGameText(TextFormat("MINIONS CLEARED:  %d", arena.enemiesDefeated), cx + 95, cy + 166, 22, LIGHTGRAY);
 
     int action = 0;
     if (DrawTechButton({ static_cast<float>(cx + 55),  static_cast<float>(cy + 234), 205.0f, 48.0f }, "PLAY AGAIN [R]", 17, YELLOW)) action = 1;
@@ -1660,6 +1647,7 @@ int main() {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Phantom Dash - Deep Space Arena");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
+    InitGameFont();
 
     GameSettings settings{};
     SynthAudio audio{};
@@ -1701,7 +1689,6 @@ int main() {
             PlaySound(audio.bgm);
         }
 
-        // 快速靜音（預設 M；若綁在滑鼠鍵，僅在戰鬥中觸發避免誤觸選單）
         bool muteIsMouse = (settings.keys.mute >= INPUT_MOUSE_BASE);
         if (rebindingIndex == -1 && state != GameState::SETTINGS &&
             (state == GameState::PLAYING || !muteIsMouse) &&
@@ -1832,7 +1819,6 @@ int main() {
             else {
                 arena.elapsedTime += dt;
 
-                // 自訂展示／測試快捷鍵（預設 F1~F9）
                 if (IsInputPressed(settings.keys.demoGodMode)) {
                     godMode = !godMode;
                 }
@@ -2269,8 +2255,8 @@ int main() {
                 int py = (SCREEN_HEIGHT - ph) / 2;
                 DrawTechPanel(px, py, pw, ph, Fade(Color{ 12, 16, 30, 255 }, 0.94f), SKYBLUE);
 
-                int titleW = MeasureText("SYSTEM PAUSED", 30);
-                DrawText("SYSTEM PAUSED", (SCREEN_WIDTH - titleW) / 2, py + 22, 30, WHITE);
+                int titleW = MeasureGameText("SYSTEM PAUSED", 30);
+                DrawGameText("SYSTEM PAUSED", (SCREEN_WIDTH - titleW) / 2, py + 22, 30, WHITE);
 
                 float bx = static_cast<float>(px + 45);
                 float bw = static_cast<float>(pw - 90);
@@ -2323,6 +2309,7 @@ int main() {
     }
 
     UnloadSynthAudio(audio);
+    UnloadGameFont();
     CloseWindow();
     return 0;
 }

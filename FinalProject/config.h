@@ -14,7 +14,73 @@ enum class GameState {
     GAME_OVER
 };
 
-// 統一編碼鍵盤與滑鼠按鍵（滑鼠按鍵自 1000 起算，與 Raylib KeyboardKey 不重疊）
+// ============================================================
+// 全域平滑系統字型工具（免外部字型檔，自動退回預設字體）
+// ============================================================
+inline Font& GetGameFont() {
+    static Font font{};
+    return font;
+}
+
+inline bool& HasCustomGameFont() {
+    static bool loaded = false;
+    return loaded;
+}
+
+inline void InitGameFont() {
+    const char* candidates[] = {
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "C:/Windows/Fonts/arial.ttf"
+    };
+    for (const char* path : candidates) {
+        if (FileExists(path)) {
+            Font f = LoadFontEx(path, 64, nullptr, 95);
+            if (f.texture.id != 0) {
+                SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+                GetGameFont() = f;
+                HasCustomGameFont() = true;
+                return;
+            }
+        }
+    }
+    GetGameFont() = GetFontDefault();
+    HasCustomGameFont() = false;
+}
+
+inline void UnloadGameFont() {
+    if (HasCustomGameFont()) {
+        UnloadFont(GetGameFont());
+        HasCustomGameFont() = false;
+    }
+}
+
+inline void DrawGameText(const char* text, int posX, int posY, int fontSize, Color color) {
+    if (HasCustomGameFont()) {
+        float renderSize = static_cast<float>(fontSize) * 1.15f;
+        float offsetY = static_cast<float>(fontSize) * 0.08f;
+        DrawTextEx(GetGameFont(), text,
+            { static_cast<float>(posX), static_cast<float>(posY) - offsetY },
+            renderSize, 0.5f, color);
+    }
+    else {
+        DrawText(text, posX, posY, fontSize, color);
+    }
+}
+
+inline int MeasureGameText(const char* text, int fontSize) {
+    if (HasCustomGameFont()) {
+        float renderSize = static_cast<float>(fontSize) * 1.15f;
+        Vector2 sz = MeasureTextEx(GetGameFont(), text, renderSize, 0.5f);
+        return static_cast<int>(sz.x + 0.5f);
+    }
+    return MeasureText(text, fontSize);
+}
+
+// ============================================================
+// 鍵盤與滑鼠統一按鍵編碼與自訂配置
+// ============================================================
 constexpr int INPUT_MOUSE_BASE = 1000;
 constexpr int INPUT_MOUSE_LEFT = INPUT_MOUSE_BASE + MOUSE_BUTTON_LEFT;
 constexpr int INPUT_MOUSE_RIGHT = INPUT_MOUSE_BASE + MOUSE_BUTTON_RIGHT;
@@ -24,7 +90,6 @@ constexpr int INPUT_MOUSE_EXTRA = INPUT_MOUSE_BASE + MOUSE_BUTTON_EXTRA;
 
 constexpr int KEYBIND_COUNT = 24;
 
-// 全按鍵自訂配置（Aim 固定滑鼠、暫停／返回固定 ESC，其餘皆可自訂）
 struct KeyBindings {
     // 移動與戰鬥 (0~5)
     int moveUp = KEY_W;
@@ -59,7 +124,6 @@ struct KeyBindings {
     int demoClearArena = KEY_F9;
 };
 
-// 遊戲全域設定（音量、輔助與按鍵）
 struct GameSettings {
     float masterVolume = 0.80f;
     float musicVolume = 0.55f;
@@ -87,14 +151,12 @@ inline bool IsInputPressed(int code) {
 
 inline const char* GetInputDisplayName(int code) {
     switch (code) {
-        // 滑鼠按鍵
     case INPUT_MOUSE_LEFT:   return "LMB";
     case INPUT_MOUSE_RIGHT:  return "RMB";
     case INPUT_MOUSE_MIDDLE: return "MMB";
     case INPUT_MOUSE_SIDE:   return "MOUSE 4";
     case INPUT_MOUSE_EXTRA:  return "MOUSE 5";
 
-        // 英文字母
     case KEY_A: return "A"; case KEY_B: return "B"; case KEY_C: return "C";
     case KEY_D: return "D"; case KEY_E: return "E"; case KEY_F: return "F";
     case KEY_G: return "G"; case KEY_H: return "H"; case KEY_I: return "I";
@@ -105,7 +167,6 @@ inline const char* GetInputDisplayName(int code) {
     case KEY_V: return "V"; case KEY_W: return "W"; case KEY_X: return "X";
     case KEY_Y: return "Y"; case KEY_Z: return "Z";
 
-        // 數字與數字鍵盤
     case KEY_ZERO:  return "0"; case KEY_ONE:   return "1"; case KEY_TWO:   return "2";
     case KEY_THREE: return "3"; case KEY_FOUR:  return "4"; case KEY_FIVE:  return "5";
     case KEY_SIX:   return "6"; case KEY_SEVEN: return "7"; case KEY_EIGHT: return "8";
@@ -115,13 +176,11 @@ inline const char* GetInputDisplayName(int code) {
     case KEY_KP_6: return "NUM 6"; case KEY_KP_7: return "NUM 7"; case KEY_KP_8: return "NUM 8";
     case KEY_KP_9: return "NUM 9";
 
-        // 功能鍵
     case KEY_F1:  return "F1";  case KEY_F2:  return "F2";  case KEY_F3:  return "F3";
     case KEY_F4:  return "F4";  case KEY_F5:  return "F5";  case KEY_F6:  return "F6";
     case KEY_F7:  return "F7";  case KEY_F8:  return "F8";  case KEY_F9:  return "F9";
     case KEY_F10: return "F10"; case KEY_F11: return "F11"; case KEY_F12: return "F12";
 
-        // 特殊與控制鍵
     case KEY_ESCAPE:        return "ESC";
     case KEY_SPACE:         return "SPACE";
     case KEY_LEFT_SHIFT:    return "L-SHIFT";
@@ -145,7 +204,6 @@ inline const char* GetInputDisplayName(int code) {
     case KEY_LEFT:          return "LEFT";
     case KEY_RIGHT:         return "RIGHT";
 
-        // 符號鍵
     case KEY_COMMA:         return ",";
     case KEY_PERIOD:        return ".";
     case KEY_SLASH:         return "/";
