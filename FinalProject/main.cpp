@@ -104,7 +104,6 @@ static void DrawParticles(const std::vector<Particle>& particles) {
     }
 }
 
-// 死亡過場啟動時清除所有進行中的大招與殘影動畫，避免在畫面上定格
 static void ClearFrozenVisualEffects(UltimateSystem& ult, Player& player) {
     ult.wheelOpen = false;
     ult.wheelHoverIndex = -1;
@@ -255,6 +254,28 @@ static void DrawSpaceBackground(const SpaceBackground& bg) {
     }
 }
 
+// ============================================================
+// 3. 科技感 UI 元件與 F10 除錯覆蓋層
+// ============================================================
+static void DrawTechPanel(int x, int y, int w, int h, Color fill, Color border) {
+    DrawRectangle(x, y, w, h, fill);
+    DrawRectangleLinesEx({ static_cast<float>(x), static_cast<float>(y),
+                           static_cast<float>(w), static_cast<float>(h) }, 1.5f, Fade(border, 0.55f));
+    const float cLen = 14.0f;
+    float fx = static_cast<float>(x);
+    float fy = static_cast<float>(y);
+    float fw = static_cast<float>(w);
+    float fh = static_cast<float>(h);
+    DrawLineEx({ fx, fy }, { fx + cLen, fy }, 3.0f, border);
+    DrawLineEx({ fx, fy }, { fx, fy + cLen }, 3.0f, border);
+    DrawLineEx({ fx + fw - cLen, fy }, { fx + fw, fy }, 3.0f, border);
+    DrawLineEx({ fx + fw, fy }, { fx + fw, fy + cLen }, 3.0f, border);
+    DrawLineEx({ fx, fy + fh - cLen }, { fx, fy + fh }, 3.0f, border);
+    DrawLineEx({ fx, fy + fh }, { fx + cLen, fy + fh }, 3.0f, border);
+    DrawLineEx({ fx + fw - cLen, fy + fh }, { fx + fw, fy + fh }, 3.0f, border);
+    DrawLineEx({ fx + fw, fy + fh - cLen }, { fx + fw, fy + fh }, 3.0f, border);
+}
+
 static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
     Color c = ultReady ? GOLD : Color{ 140, 235, 255, 255 };
     float r = ultReady ? 11.0f : 9.0f;
@@ -266,8 +287,48 @@ static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
     DrawCircleV(m, 2.0f, WHITE);
 }
 
+static void DrawDebugHitboxes(const Player& player, bool hidePlayer,
+    const std::vector<Bullet>& bullets,
+    const std::vector<Enemy>& enemies,
+    const std::vector<Pickup>& pickups) {
+    if (!hidePlayer) {
+        DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y), player.radius, GREEN);
+    }
+    for (const auto& e : enemies) {
+        if (!e.active) continue;
+        DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), e.radius, RED);
+        if (e.type == EnemyType::SHIELDED_GUARD && e.shieldHp > 0) {
+            DrawCircleLines(static_cast<int>(e.pos.x), static_cast<int>(e.pos.y), e.radius + 22.0f, SKYBLUE);
+        }
+    }
+    for (const auto& b : bullets) {
+        if (!b.active) continue;
+        DrawCircleLines(static_cast<int>(b.pos.x), static_cast<int>(b.pos.y), b.radius,
+            b.fromPlayer ? SKYBLUE : ORANGE);
+    }
+    for (const auto& p : pickups) {
+        if (!p.active) continue;
+        DrawCircleLines(static_cast<int>(p.pos.x), static_cast<int>(p.pos.y), p.radius, YELLOW);
+    }
+}
+
+static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
+    const std::vector<Enemy>& enemies,
+    const std::vector<Particle>& particles,
+    bool godMode) {
+    int px = SCREEN_WIDTH - 235;
+    int py = godMode ? 104 : 76;
+    DrawTechPanel(px, py, 215, 114, Fade(Color{ 10, 15, 28, 255 }, 0.84f), GREEN);
+    DrawText("TELEMETRY [F10]", px + 10, py + 8, 13, GREEN);
+    DrawText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
+        px + 10, py + 30, 13, WHITE);
+    DrawText(TextFormat("Bullets:   %d", static_cast<int>(bullets.size())), px + 10, py + 50, 13, SKYBLUE);
+    DrawText(TextFormat("Enemies:   %d", static_cast<int>(enemies.size())), px + 10, py + 68, 13, ORANGE);
+    DrawText(TextFormat("Particles: %d", static_cast<int>(particles.size())), px + 10, py + 86, 13, GOLD);
+}
+
 // ============================================================
-// 3. 競技場與死亡／過場演出狀態
+// 4. 競技場與死亡／過場演出狀態
 // ============================================================
 struct ArenaManager {
     float summonTimer = 0.0f;
@@ -276,6 +337,10 @@ struct ArenaManager {
     float bannerTimer = 0.0f;
     const char* bannerText = nullptr;
     Color bannerColor = WHITE;
+
+    // 結算統計
+    float elapsedTime = 0.0f;
+    int enemiesDefeated = 0;
 
     // Boss 瀕死連鎖爆炸
     bool bossDying = false;
@@ -310,6 +375,8 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     arena.summonTimer = 2.8f;
     arena.phase2Announced = false;
     arena.nextBossDropHp = BOSS_MAX_HP - BOSS_DROP_HP_STEP;
+    arena.elapsedTime = 0.0f;
+    arena.enemiesDefeated = 0;
     arena.bossDying = false;
     arena.bossDeathTimer = 0.0f;
     arena.bossExplosionTick = 0.0f;
@@ -323,7 +390,7 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     if (sandboxMode) {
         RefillUltimateForTest(ult);
         arena.bannerTimer = 2.6f;
-        arena.bannerText = "DEMO SANDBOX - USE F1~F9 TO SHOWCASE";
+        arena.bannerText = "DEMO SANDBOX - USE F1~F10 TO SHOWCASE";
         arena.bannerColor = GOLD;
     }
     else {
@@ -450,7 +517,7 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
 
 static void DrawHUD(const Player& player, const ArenaManager& arena,
     const std::vector<Enemy>& enemies, int score,
-    bool magnetAssist, bool sandboxMode, bool godMode) {
+    bool magnetAssist, bool sandboxMode, bool godMode, bool showDebug) {
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
@@ -532,9 +599,8 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 
     if (sandboxMode) {
         int panelX = 16;
-        int panelY = SCREEN_HEIGHT - 205;
-        DrawRectangle(panelX, panelY, 278, 190, Fade(BLACK, 0.65f));
-        DrawRectangleLines(panelX, panelY, 278, 190, Fade(GOLD, 0.7f));
+        int panelY = SCREEN_HEIGHT - 224;
+        DrawTechPanel(panelX, panelY, 282, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
         DrawText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
         DrawText("[F1] Spawn Chaser", panelX + 10, panelY + 30, 13, LIGHTGRAY);
         DrawText("[F2] Toggle God Mode (Invincible)", panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
@@ -544,14 +610,108 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText("[F6] Full HP & 1-Layer Shield", panelX + 10, panelY + 120, 13, SKYBLUE);
         DrawText("[F7] Spawn All 4 Pickups", panelX + 10, panelY + 138, 13, LIGHTGRAY);
         DrawText("[F8] Instant Full Ult Energy", panelX + 10, panelY + 156, 13, GOLD);
-        DrawText("[F9] Clear All Enemies & Bullets", panelX + 10, panelY + 172, 13, RED);
+        DrawText("[F9] Clear All Enemies & Bullets", panelX + 10, panelY + 174, 13, RED);
+        DrawText("[F10] Toggle Telemetry & Hitboxes", panelX + 10, panelY + 190, 13, showDebug ? GREEN : LIGHTGRAY);
     }
     else {
-        DrawText("[F2] God Mode  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Full Ult",
-            SCREEN_WIDTH - 515, SCREEN_HEIGHT - 22, 14, GRAY);
+        DrawText("[F2] God  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Ult  [F10] Debug",
+            SCREEN_WIDTH - 575, SCREEN_HEIGHT - 22, 14, GRAY);
     }
 }
 
+static void DrawMainMenu(bool magnetAssist) {
+    const char* title = "PHANTOM DASH";
+    int titleW = MeasureText(title, 56);
+    DrawText(title, (SCREEN_WIDTH - titleW) / 2 + 3, 68, 56, Fade(BLUE, 0.5f));
+    DrawText(title, (SCREEN_WIDTH - titleW) / 2, 65, 56, Color{ 115, 225, 255, 255 });
+
+    const char* sub = "DEEP SPACE BULLET-HELL BOSS ARENA";
+    int subW = MeasureText(sub, 19);
+    DrawText(sub, (SCREEN_WIDTH - subW) / 2, 128, 19, LIGHTGRAY);
+
+    // 左卡片：操作與護盾系統
+    int leftX = 160;
+    int cardY = 175;
+    int cardW = 460;
+    int cardH = 242;
+    DrawTechPanel(leftX, cardY, cardW, cardH, Fade(Color{ 12, 18, 34, 255 }, 0.84f), SKYBLUE);
+    DrawText("FLIGHT & COMBAT SYSTEMS", leftX + 20, cardY + 16, 18, SKYBLUE);
+    DrawLine(leftX + 20, cardY + 42, leftX + cardW - 20, cardY + 42, Fade(SKYBLUE, 0.35f));
+
+    DrawText("[WASD]          Thruster Movement", leftX + 20, cardY + 56, 16, WHITE);
+    DrawText("[Mouse / LMB]   Aim & Fire Energy Bolts", leftX + 20, cardY + 84, 16, WHITE);
+    DrawText("[SPACE]         Phantom Dash (Invincible)", leftX + 20, cardY + 112, 16, YELLOW);
+    DrawText("[1-Layer Shield] Absorbs 1 hit & blasts bullets", leftX + 20, cardY + 144, 15, Color{ 110, 235, 255, 255 });
+    DrawText("[Field Drops]   Heal, Shield, Rapid & Twin Gun", leftX + 20, cardY + 172, 15, GREEN);
+    DrawText("[ESC] Pause   |   [F10] Telemetry & Hitboxes", leftX + 20, cardY + 202, 15, LIGHTGRAY);
+
+    // 右卡片：4 種戰術大招
+    int rightX = 660;
+    DrawTechPanel(rightX, cardY, cardW, cardH, Fade(Color{ 12, 18, 34, 255 }, 0.84f), GOLD);
+    DrawText("TACTICAL ULTIMATES [HOLD SHIFT / 1-4]", rightX + 20, cardY + 16, 18, GOLD);
+    DrawLine(rightX + 20, cardY + 42, rightX + cardW - 20, cardY + 42, Fade(GOLD, 0.35f));
+
+    DrawText("[1 / UP]    CHRONO  - 75% Slow-Mo & Invuln", rightX + 20, cardY + 58, 15, SKYBLUE);
+    DrawText("[2 / RIGHT] NOVA    - Screen-Wide Bullet Clear", rightX + 20, cardY + 88, 15, ORANGE);
+    DrawText("[3 / DOWN]  RESTORE - Full HP/Shield + 4s Invuln", rightX + 20, cardY + 118, 15, GREEN);
+    DrawText("[4 / LEFT]  LASER   - Piercing Plasma Beam", rightX + 20, cardY + 148, 15, MAGENTA);
+    DrawText("Cast with [Right-Click] or [E] at 100% Energy", rightX + 20, cardY + 194, 15, WHITE);
+
+    // 下方模式設定與開始卡片
+    int botX = 290;
+    int botY = 446;
+    int botW = 700;
+    int botH = 195;
+    DrawTechPanel(botX, botY, botW, botH, Fade(Color{ 10, 15, 28, 255 }, 0.86f), Color{ 135, 225, 255, 255 });
+
+    const char* assistText = magnetAssist
+        ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
+        : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
+    int atW = MeasureText(assistText, 19);
+    DrawText(assistText, (SCREEN_WIDTH - atW) / 2, botY + 24, 19, magnetAssist ? SKYBLUE : ORANGE);
+
+    DrawLine(botX + 40, botY + 62, botX + botW - 40, botY + 62, Fade(WHITE, 0.2f));
+
+    const char* startText = "PRESS [ENTER] TO LAUNCH BOSS BATTLE";
+    int stW = MeasureText(startText, 25);
+    DrawText(startText, (SCREEN_WIDTH - stW) / 2, botY + 86, 25, YELLOW);
+
+    const char* sbText = "PRESS [TAB] TO ENTER DEMO SANDBOX";
+    int sbW = MeasureText(sbText, 21);
+    DrawText(sbText, (SCREEN_WIDTH - sbW) / 2, botY + 134, 21, GOLD);
+}
+
+static void DrawEndScreenCard(bool victory, int score, const ArenaManager& arena) {
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
+
+    int cw = 540;
+    int ch = 290;
+    int cx = (SCREEN_WIDTH - cw) / 2;
+    int cy = (SCREEN_HEIGHT - ch) / 2;
+    Color theme = victory ? GOLD : RED;
+
+    DrawTechPanel(cx, cy, cw, ch, Fade(Color{ 12, 16, 30, 255 }, 0.94f), theme);
+
+    const char* heading = victory ? "VICTORY - CORE DESTROYED" : "MISSION FAILED";
+    int hw = MeasureText(heading, 32);
+    DrawText(heading, (SCREEN_WIDTH - hw) / 2, cy + 26, 32, theme);
+
+    DrawLine(cx + 35, cy + 74, cx + cw - 35, cy + 74, Fade(theme, 0.45f));
+
+    int mins = static_cast<int>(arena.elapsedTime) / 60;
+    int secs = static_cast<int>(arena.elapsedTime) % 60;
+    DrawText(TextFormat("FINAL SCORE:      %d", score), cx + 95, cy + 98, 22, WHITE);
+    DrawText(TextFormat("COMBAT TIME:      %02d:%02d", mins, secs), cx + 95, cy + 132, 22, SKYBLUE);
+    DrawText(TextFormat("MINIONS CLEARED:  %d", arena.enemiesDefeated), cx + 95, cy + 166, 22, LIGHTGRAY);
+
+    const char* prompt = "[ENTER / R] Play Again   |   [B] Back to Menu";
+    int pw = MeasureText(prompt, 20);
+    DrawText(prompt, (SCREEN_WIDTH - pw) / 2, cy + 230, 20, YELLOW);
+}
+
+// ============================================================
+// 5. 主程式迴圈
+// ============================================================
 int main() {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Phantom Dash - Deep Space Arena");
     SetTargetFPS(TARGET_FPS);
@@ -561,6 +721,7 @@ int main() {
     bool magnetAssist = false;
     bool sandboxMode = false;
     bool godMode = false;
+    bool showDebug = false;
 
     SpaceBackground spaceBg;
     InitSpaceBackground(spaceBg);
@@ -598,11 +759,14 @@ int main() {
             }
         }
         else if (state == GameState::PLAYING) {
+            if (IsKeyPressed(KEY_F10)) {
+                showDebug = !showDebug;
+            }
+
             if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PAUSED;
             }
             else if (arena.bossDying) {
-                // === Boss 死亡連鎖爆炸演出 ===
                 UpdateSpaceBackground(spaceBg, dt * 0.3f, true);
                 UpdateParticles(particles, dt);
 
@@ -640,7 +804,6 @@ int main() {
                 }
             }
             else if (arena.playerDying) {
-                // === 玩家兩段死亡爆炸演出（第二次爆炸後機體消失） ===
                 UpdateSpaceBackground(spaceBg, dt * 0.25f, false);
                 UpdateParticles(particles, dt);
                 UpdateBullets(bullets, dt * 0.25f);
@@ -663,7 +826,8 @@ int main() {
                 }
             }
             else {
-                // === 正常戰鬥更新 ===
+                arena.elapsedTime += dt;
+
                 if (IsKeyPressed(KEY_F2)) {
                     godMode = !godMode;
                 }
@@ -771,6 +935,7 @@ int main() {
 
                 for (size_t i = 0; i < enemies.size(); ++i) {
                     if (enemyAliveBeforeUlt[i] && !enemies[i].active && enemies[i].type != EnemyType::BOSS) {
+                        ++arena.enemiesDefeated;
                         SpawnEnemyDeathParticles(particles, shake, enemies[i]);
                     }
                 }
@@ -789,7 +954,6 @@ int main() {
 
                 UpdateArena(arena, enemies, pickups, particles, shake, sandboxMode, arenaDt);
 
-                // Boss 二階蓄能結束 → 向外發射衝擊波（掃掉玩家護盾並觸發完整破盾無敵與清彈波）
                 Enemy* activeBoss = FindActiveBoss(enemies);
                 if (activeBoss != nullptr && activeBoss->phase2ShockwavePending) {
                     activeBoss->phase2ShockwavePending = false;
@@ -862,6 +1026,7 @@ int main() {
                                 else {
                                     e.active = false;
                                     score += e.scoreValue;
+                                    ++arena.enemiesDefeated;
                                     SpawnEnemyDeathParticles(particles, shake, e);
                                     AddUltimateEnergy(ult, ULT_ENERGY_ON_KILL);
                                     MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
@@ -873,7 +1038,6 @@ int main() {
                     }
                 }
 
-                // 檢查 Boss 是否歸零 → 全體子彈無效化＋清除所有大招與凍結動畫＋連鎖爆炸
                 Enemy* boss = FindActiveBoss(enemies);
                 if (boss != nullptr && boss->hp <= 0 && !arena.bossDying) {
                     arena.bossDying = true;
@@ -946,7 +1110,6 @@ int main() {
 
                 UpdateParticles(particles, dt * totalSlow);
 
-                // 檢查玩家是否陣亡 → 清除所有大招凍結動畫＋兩段爆炸死亡演出
                 if (player.hp <= 0 && !arena.playerDying) {
                     arena.playerDying = true;
                     arena.playerDeathTimer = 1.55f;
@@ -1001,23 +1164,12 @@ int main() {
         DrawSpaceBackground(spaceBg);
 
         if (state == GameState::MENU) {
-            DrawText("PHANTOM DASH", 465, 155, 48, SKYBLUE);
-            DrawText("DEEP SPACE BULLET-HELL ARENA", 468, 212, 20, LIGHTGRAY);
-            DrawText("WASD: Move  |  LMB: Shoot  |  SPACE: Phantom Dash  |  ESC: Pause", 265, 270, 20, LIGHTGRAY);
-            DrawText("Hold [SHIFT] Wheel or [1-4]: Switch Ultimate  |  [RMB / E]: Cast", 275, 305, 20, GOLD);
-            DrawText("1-Layer Shield breaks into Bullet-Clear & Knockback Blast!", 320, 340, 20, Color{ 95, 225, 255, 255 });
-
-            const char* assistText = magnetAssist
-                ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
-                : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
-            int atW = MeasureText(assistText, 21);
-            DrawText(assistText, (SCREEN_WIDTH - atW) / 2, 392, 21, magnetAssist ? SKYBLUE : ORANGE);
-
-            DrawText("Press [ENTER] to Start Boss Battle", 415, 455, 26, YELLOW);
-            DrawText("Press [TAB] to Enter Demo Sandbox", 425, 498, 24, GOLD);
+            DrawMainMenu(magnetAssist);
         }
         else {
             DrawUltimateBackdrop(ult);
+
+            bool hidePlayer = (state == GameState::GAME_OVER) || (arena.playerDying && arena.playerSecondBlastDone);
 
             BeginMode2D(camera);
             DrawPickups(pickups);
@@ -1034,7 +1186,6 @@ int main() {
                     arena.bossShockwaveRadius - 12.0f, WHITE);
             }
 
-            bool hidePlayer = (state == GameState::GAME_OVER) || (arena.playerDying && arena.playerSecondBlastDone);
             if (!hidePlayer) {
                 if (state != GameState::WIN) {
                     DrawUltimateEffects(ult, player);
@@ -1047,35 +1198,48 @@ int main() {
                 DrawCircleLines(static_cast<int>(player.pos.x), static_cast<int>(player.pos.y),
                     player.radius + 14.0f + pulse, GOLD);
             }
+
+            if (showDebug) {
+                DrawDebugHitboxes(player, hidePlayer, bullets, enemies, pickups);
+            }
             EndMode2D();
 
-            DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode);
+            DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode, showDebug);
             DrawUltimateHUD(ult);
             DrawUltimateWheel(ult);
+
+            if (showDebug) {
+                DrawDebugTelemetryPanel(bullets, enemies, particles, godMode);
+            }
 
             DrawSciFiCrosshair(GetMousePosition(), IsUltimateReady(ult));
 
             if (state == GameState::PAUSED) {
-                DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.55f));
-                DrawText("PAUSED", 555, 255, 44, WHITE);
+                DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.58f));
+                int pw = 480;
+                int ph = 205;
+                int px = (SCREEN_WIDTH - pw) / 2;
+                int py = (SCREEN_HEIGHT - ph) / 2;
+                DrawTechPanel(px, py, pw, ph, Fade(Color{ 12, 16, 30, 255 }, 0.92f), SKYBLUE);
+
+                int titleW = MeasureText("SYSTEM PAUSED", 36);
+                DrawText("SYSTEM PAUSED", (SCREEN_WIDTH - titleW) / 2, py + 24, 36, WHITE);
+
                 const char* pauseAssist = magnetAssist
                     ? "[M] Pickup Magnet Assist: ON (Easy)"
                     : "[M] Pickup Magnet Assist: OFF (Normal)";
-                int paW = MeasureText(pauseAssist, 20);
-                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, 325, 20, magnetAssist ? SKYBLUE : ORANGE);
-                DrawText("[ESC] Resume  |  [R] Restart  |  [B] Back to Menu", 390, 375, 22, LIGHTGRAY);
+                int paW = MeasureText(pauseAssist, 19);
+                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, py + 86, 19, magnetAssist ? SKYBLUE : ORANGE);
+
+                const char* navText = "[ESC] Resume  |  [R] Restart  |  [B] Menu";
+                int nvW = MeasureText(navText, 19);
+                DrawText(navText, (SCREEN_WIDTH - nvW) / 2, py + 142, 19, YELLOW);
             }
             else if (state == GameState::GAME_OVER) {
-                DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
-                DrawText("GAME OVER", 500, 255, 50, RED);
-                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 330, 28, WHITE);
-                DrawText("[ENTER / R] Retry  |  [B] Back to Menu", 410, 395, 24, YELLOW);
+                DrawEndScreenCard(false, score, arena);
             }
             else if (state == GameState::WIN) {
-                DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
-                DrawText("VICTORY!", 530, 250, 52, GOLD);
-                DrawText(TextFormat("FINAL SCORE: %d", score), 520, 325, 28, WHITE);
-                DrawText("[ENTER / R] Play Again  |  [B] Back to Menu", 390, 390, 24, YELLOW);
+                DrawEndScreenCard(true, score, arena);
             }
         }
 
