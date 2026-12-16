@@ -1,52 +1,48 @@
 #pragma once
 #include "raylib.h"
+#include "config.h"
 #include "bullet.h"
 #include <vector>
 
 struct DashGhost {
-    Vector2 pos;
-    Vector2 dir;
-    float alpha;
+    Vector2 pos{};
+    Vector2 dir{};
+    float alpha = 0.0f;
 };
 
 struct Player {
-    Vector2 pos;
-    Vector2 aimDir;
-    float radius;
-    int hp;
-    int maxHp;
+    Vector2 pos{};
+    Vector2 aimDir{};
+    float radius = PLAYER_RADIUS;
+    int hp = PLAYER_MAX_HP;
+    int maxHp = PLAYER_MAX_HP;
 
-    // 層數制護盾（最多 1 層）
-    int shieldLayers;
-    int maxShieldLayers;
-    float shieldBreakWaveTimer;
-    Vector2 shieldBreakOrigin;
+    int shieldLayers = PLAYER_MAX_SHIELD_LAYERS;
+    int maxShieldLayers = PLAYER_MAX_SHIELD_LAYERS;
+    float shieldBreakWaveTimer = 0.0f;
+    Vector2 shieldBreakOrigin{};
 
-    float fireTimer;
+    float fireTimer = 0.0f;
+    float rapidFireTimer = 0.0f;
+    float twinShotTimer = 0.0f;
 
-    // 道具限時強化計時器
-    float rapidFireTimer;
-    float twinShotTimer;
+    bool isDashing = false;
+    Vector2 dashDir{};
+    float dashTimer = 0.0f;
+    float dashCooldownTimer = 0.0f;
 
-    // Phantom Dash
-    bool isDashing;
-    Vector2 dashDir;
-    float dashTimer;
-    float dashCooldownTimer;
+    float invulnTimer = 0.0f;
+    float ultInvulnTimer = 0.0f;
 
-    // 無敵時間
-    float invulnTimer;
-    float ultInvulnTimer;
-
-    // 大招就緒光圈計時器
-    float ultReadyPulseTimer;
-    Color ultReadyColor;
+    float ultReadyPulseTimer = 0.0f;
+    Color ultReadyColor = GOLD;
 
     std::vector<DashGhost> ghosts;
 };
 
 void InitPlayer(Player& player);
 void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
+    const KeyBindings& keys,
     float moveDt, float skillCdDt, float realDt,
     bool allowShooting = true, bool ultReady = false, Color ultColor = GOLD);
 void DrawPlayer(const Player& player);

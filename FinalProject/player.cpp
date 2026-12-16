@@ -50,6 +50,7 @@ void InitPlayer(Player& player) {
 }
 
 void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
+    const KeyBindings& keys,
     float moveDt, float skillCdDt, float realDt,
     bool allowShooting, bool ultReady, Color ultColor) {
     // 1. 計算滑鼠瞄準方向
@@ -60,12 +61,12 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
         player.aimDir = { toMouse.x / aimLen, toMouse.y / aimLen };
     }
 
-    // 2. 讀取 WASD 移動輸入並正規化
+    // 2. 讀取自訂移動按鍵並正規化
     Vector2 moveInput = { 0.0f, 0.0f };
-    if (IsKeyDown(KEY_W)) moveInput.y -= 1.0f;
-    if (IsKeyDown(KEY_S)) moveInput.y += 1.0f;
-    if (IsKeyDown(KEY_A)) moveInput.x -= 1.0f;
-    if (IsKeyDown(KEY_D)) moveInput.x += 1.0f;
+    if (IsKeyDown(keys.moveUp))    moveInput.y -= 1.0f;
+    if (IsKeyDown(keys.moveDown))  moveInput.y += 1.0f;
+    if (IsKeyDown(keys.moveLeft))  moveInput.x -= 1.0f;
+    if (IsKeyDown(keys.moveRight)) moveInput.x += 1.0f;
 
     float moveLen = std::sqrt(moveInput.x * moveInput.x + moveInput.y * moveInput.y);
     if (moveLen > 0.0001f) {
@@ -98,8 +99,8 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
         player.ultReadyPulseTimer = 0.0f;
     }
 
-    // 4. 觸發 Phantom Dash（空白鍵）
-    if (IsKeyPressed(KEY_SPACE) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
+    // 4. 觸發 Phantom Dash（自訂按鍵）
+    if (IsKeyPressed(keys.dash) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
         player.isDashing = true;
         player.dashTimer = DASH_DURATION;
         player.dashCooldownTimer = DASH_COOLDOWN;
@@ -292,7 +293,7 @@ void DrawPlayer(const Player& player) {
             player.radius + 12.0f + pulse * 0.5f, Fade(WHITE, 0.85f));
     }
 
-    // 3. 推進火焰：衝刺時改沿 dashDir 反方向噴出全方位矢量推進光束與速度線
+    // 3. 推進火焰與衝刺矢量推進光束
     if (player.isDashing) {
         Vector2 dDir = player.dashDir;
         Vector2 jetL = LocalToWorld(player.pos, dDir, -8.0f, -8.5f);
@@ -305,7 +306,6 @@ void DrawPlayer(const Player& player) {
         DrawTriSafe(jetL, jetR, jetTip, Fade(Color{ 80, 225, 255, 255 }, 0.78f));
         DrawTriSafe(coreL, coreR, coreTip, WHITE);
 
-        // 兩側流線速度條
         for (int s = -1; s <= 1; s += 2) {
             Vector2 sStart = LocalToWorld(player.pos, dDir, 8.0f, s * 14.0f);
             Vector2 sEnd = LocalToWorld(player.pos, dDir, -38.0f, s * 14.0f);

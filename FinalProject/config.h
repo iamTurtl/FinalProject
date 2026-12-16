@@ -1,4 +1,5 @@
 #pragma once
+#include "raylib.h"
 
 constexpr int SCREEN_WIDTH = 1280;
 constexpr int SCREEN_HEIGHT = 720;
@@ -6,11 +7,79 @@ constexpr int TARGET_FPS = 60;
 
 enum class GameState {
     MENU,
+    SETTINGS,
     PLAYING,
     PAUSED,
     WIN,
     GAME_OVER
 };
+
+// 可自訂按鍵配置
+struct KeyBindings {
+    int moveUp = KEY_W;
+    int moveDown = KEY_S;
+    int moveLeft = KEY_A;
+    int moveRight = KEY_D;
+    int dash = KEY_SPACE;
+    int ultWheel = KEY_LEFT_SHIFT;
+    int ultCast = KEY_E;
+    int ult1 = KEY_ONE;
+    int ult2 = KEY_TWO;
+    int ult3 = KEY_THREE;
+    int ult4 = KEY_FOUR;
+};
+
+// 遊戲全域設定（音量、輔助與按鍵）
+struct GameSettings {
+    float masterVolume = 0.80f;
+    float musicVolume = 0.55f;
+    float sfxVolume = 0.80f;
+    bool muted = false;
+    bool magnetAssist = false;
+    KeyBindings keys{};
+};
+
+inline const char* GetKeyDisplayName(int key) {
+    switch (key) {
+    case KEY_A: return "A"; case KEY_B: return "B"; case KEY_C: return "C";
+    case KEY_D: return "D"; case KEY_E: return "E"; case KEY_F: return "F";
+    case KEY_G: return "G"; case KEY_H: return "H"; case KEY_I: return "I";
+    case KEY_J: return "J"; case KEY_K: return "K"; case KEY_L: return "L";
+    case KEY_M: return "M"; case KEY_N: return "N"; case KEY_O: return "O";
+    case KEY_P: return "P"; case KEY_Q: return "Q"; case KEY_R: return "R";
+    case KEY_S: return "S"; case KEY_T: return "T"; case KEY_U: return "U";
+    case KEY_V: return "V"; case KEY_W: return "W"; case KEY_X: return "X";
+    case KEY_Y: return "Y"; case KEY_Z: return "Z";
+    case KEY_ZERO:  return "0"; case KEY_ONE:   return "1"; case KEY_TWO:   return "2";
+    case KEY_THREE: return "3"; case KEY_FOUR:  return "4"; case KEY_FIVE:  return "5";
+    case KEY_SIX:   return "6"; case KEY_SEVEN: return "7"; case KEY_EIGHT: return "8";
+    case KEY_NINE:  return "9";
+    case KEY_SPACE:         return "SPACE";
+    case KEY_LEFT_SHIFT:    return "L-SHIFT";
+    case KEY_RIGHT_SHIFT:   return "R-SHIFT";
+    case KEY_LEFT_CONTROL:  return "L-CTRL";
+    case KEY_RIGHT_CONTROL: return "R-CTRL";
+    case KEY_LEFT_ALT:      return "L-ALT";
+    case KEY_RIGHT_ALT:     return "R-ALT";
+    case KEY_TAB:           return "TAB";
+    case KEY_ENTER:         return "ENTER";
+    case KEY_BACKSPACE:     return "BKSP";
+    case KEY_UP:            return "UP";
+    case KEY_DOWN:          return "DOWN";
+    case KEY_LEFT:          return "LEFT";
+    case KEY_RIGHT:         return "RIGHT";
+    case KEY_COMMA:         return ",";
+    case KEY_PERIOD:        return ".";
+    case KEY_SLASH:         return "/";
+    case KEY_SEMICOLON:     return ";";
+    case KEY_LEFT_BRACKET:  return "[";
+    case KEY_RIGHT_BRACKET: return "]";
+    case KEY_MINUS:         return "-";
+    case KEY_EQUAL:         return "=";
+    case KEY_GRAVE:         return "`";
+    default:                return "KEY";
+    }
+}
 
 // 玩家數值
 constexpr float PLAYER_SPEED = 320.0f;
@@ -76,7 +145,7 @@ constexpr float BOSS_PATTERN_DURATION = 5.5f;
 constexpr int BOSS_BULLET_DAMAGE = 14;
 constexpr int BOSS_DROP_HP_STEP = 750;
 
-// 小怪 3：Shielded Guard（強化護盾耐久）
+// 小怪 3：Shielded Guard
 constexpr float GUARD_RADIUS = 22.0f;
 constexpr int GUARD_MAX_HP = 90;
 constexpr int GUARD_SHIELD_MAX_HP = 180;

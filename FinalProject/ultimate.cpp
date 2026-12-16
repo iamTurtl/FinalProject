@@ -85,13 +85,15 @@ bool IsUltimateWheelOpen(const UltimateSystem& ult) {
     return ult.wheelOpen;
 }
 
-void UpdateUltimateWheelInput(UltimateSystem& ult) {
+void UpdateUltimateWheelInput(UltimateSystem& ult, const KeyBindings& keys) {
     bool active = IsUltimateActive(ult);
-    bool shiftPressed = IsKeyPressed(KEY_LEFT_SHIFT) || IsKeyPressed(KEY_RIGHT_SHIFT);
-    bool shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    bool wheelPressed = IsKeyPressed(keys.ultWheel) ||
+        (keys.ultWheel == KEY_LEFT_SHIFT && IsKeyPressed(KEY_RIGHT_SHIFT));
+    bool wheelDown = IsKeyDown(keys.ultWheel) ||
+        (keys.ultWheel == KEY_LEFT_SHIFT && IsKeyDown(KEY_RIGHT_SHIFT));
 
     if (!ult.wheelOpen) {
-        if (!active && shiftPressed) {
+        if (!active && wheelPressed) {
             ult.wheelOpen = true;
             Vector2 m = GetMousePosition();
             if (m.x < 175.0f) m.x = 175.0f;
@@ -119,7 +121,7 @@ void UpdateUltimateWheelInput(UltimateSystem& ult) {
         ult.wheelHoverIndex = (dx >= 0.0f) ? 1 : 3;
     }
 
-    if (!shiftDown) {
+    if (!wheelDown) {
         if (ult.wheelHoverIndex != -1 && ult.swapCooldownTimer <= 0.0f) {
             if (static_cast<int>(ult.selected) != ult.wheelHoverIndex) {
                 ult.selected = static_cast<UltType>(ult.wheelHoverIndex);
@@ -200,7 +202,8 @@ static void CastSelectedUltimate(UltimateSystem& ult, Player& player,
 
 void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
-    int& score, float activeDt, float cdDt, bool allowCast) {
+    const KeyBindings& keys, int& score, float activeDt, float cdDt,
+    bool allowCast) {
     if (ult.swapCooldownTimer > 0.0f) ult.swapCooldownTimer -= cdDt;
     if (ult.castCooldownTimer > 0.0f) ult.castCooldownTimer -= cdDt;
     if (ult.swapCooldownTimer < 0.0f) ult.swapCooldownTimer = 0.0f;
@@ -213,10 +216,10 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
 
     if (!active && !ult.wheelOpen && ult.swapCooldownTimer <= 0.0f) {
         int requested = -1;
-        if (IsKeyPressed(KEY_ONE)) requested = 0;
-        else if (IsKeyPressed(KEY_TWO)) requested = 1;
-        else if (IsKeyPressed(KEY_THREE)) requested = 2;
-        else if (IsKeyPressed(KEY_FOUR)) requested = 3;
+        if (IsKeyPressed(keys.ult1)) requested = 0;
+        else if (IsKeyPressed(keys.ult2)) requested = 1;
+        else if (IsKeyPressed(keys.ult3)) requested = 2;
+        else if (IsKeyPressed(keys.ult4)) requested = 3;
 
         if (requested != -1 && static_cast<int>(ult.selected) != requested) {
             ult.selected = static_cast<UltType>(requested);
@@ -224,7 +227,7 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
         }
     }
 
-    bool wantCast = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_E);
+    bool wantCast = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(keys.ultCast);
     if (allowCast && wantCast && !ult.wheelOpen && IsUltimateReady(ult)) {
         CastSelectedUltimate(ult, player, enemies, pickups, score);
     }
@@ -391,11 +394,12 @@ void DrawUltimateEffects(const UltimateSystem& ult, const Player& player) {
     }
 }
 
-void DrawUltimateHUD(const UltimateSystem& ult) {
-    const char* names[4] = { "1:CHRONO", "2:NOVA", "3:RESTORE", "4:LASER" };
+void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
+    const int ultKeys[4] = { keys.ult1, keys.ult2, keys.ult3, keys.ult4 };
+    const char* shortNames[4] = { "CHRONO", "NOVA", "RESTORE", "LASER" };
     const Color colors[4] = { SKYBLUE, ORANGE, GREEN, MAGENTA };
 
-    const int slotW = 104;
+    const int slotW = 112;
     const int slotH = 34;
     const int gap = 8;
     const int totalW = slotW * 4 + gap * 3;
@@ -432,10 +436,12 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
             static_cast<int>(ult.energy), ult.castCooldownTimer);
     }
     else if (ready) {
-        statusText = "ULTIMATE READY!  [RMB / E] Cast  |  [Hold SHIFT] Wheel";
+        statusText = TextFormat("ULT READY! [RMB / %s] Cast  |  [Hold %s] Wheel",
+            GetKeyDisplayName(keys.ultCast), GetKeyDisplayName(keys.ultWheel));
     }
     else {
-        statusText = TextFormat("ULTIMATE ENERGY: %d / 100  |  [Hold SHIFT] Wheel", static_cast<int>(ult.energy));
+        statusText = TextFormat("ULT ENERGY: %d / 100  |  [Hold %s] Wheel",
+            static_cast<int>(ult.energy), GetKeyDisplayName(keys.ultWheel));
     }
 
     if (eRatio < 0.0f) eRatio = 0.0f;
@@ -461,8 +467,9 @@ void DrawUltimateHUD(const UltimateSystem& ult) {
             isSelected ? 2.5f : 1.0f,
             isSelected ? colors[i] : GRAY);
 
-        int tw = MeasureText(names[i], 14);
-        DrawText(names[i], sx + (slotW - tw) / 2, slotY + 10, 14, isSelected ? WHITE : LIGHTGRAY);
+        const char* label = TextFormat("%s:%s", GetKeyDisplayName(ultKeys[i]), shortNames[i]);
+        int tw = MeasureText(label, 13);
+        DrawText(label, sx + (slotW - tw) / 2, slotY + 10, 13, isSelected ? WHITE : LIGHTGRAY);
 
         if (!isSelected && (ult.swapCooldownTimer > 0.0f || active)) {
             float ratio = active ? 1.0f : (ult.swapCooldownTimer / ULT_SWAP_COOLDOWN);

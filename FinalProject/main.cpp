@@ -8,9 +8,195 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <cstdint>
 
 // ============================================================
-// 1. 粒子系統與微幅螢幕震動
+// 1. 零外部檔程式合成背景音樂與音效系統
+// ============================================================
+struct SynthAudio {
+    bool ready = false;
+    Sound bgm{};
+    Sound sfxUiClick{};
+    Sound sfxShoot{};
+    Sound sfxDash{};
+    Sound sfxHit{};
+    Sound sfxShieldBlock{};
+    Sound sfxShieldBreak{};
+    Sound sfxExplosion{};
+    Sound sfxBossExplosion{};
+    Sound sfxPickup{};
+    Sound sfxUltimate{};
+    Sound sfxAlert{};
+};
+
+static Sound BuildToneSound(float durationSec, float startFreq, float endFreq,
+    int waveType, float noiseMix, float volume) {
+    const int sampleRate = 44100;
+    int frameCount = static_cast<int>(durationSec * sampleRate);
+    if (frameCount < 1) frameCount = 1;
+
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+    float phase = 0.0f;
+    uint32_t rng = 0x12345678u;
+
+    for (int i = 0; i < frameCount; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(frameCount);
+        float freq = startFreq + (endFreq - startFreq) * t;
+        phase += freq / static_cast<float>(sampleRate);
+        if (phase >= 1.0f) phase -= 1.0f;
+
+        float osc = 0.0f;
+        if (waveType == 0) {
+            osc = std::sin(2.0f * PI * phase);
+        }
+        else if (waveType == 1) {
+            osc = (phase < 0.5f) ? 1.0f : -1.0f;
+        }
+        else {
+            osc = 1.0f - 4.0f * std::fabs(phase - 0.5f);
+        }
+
+        rng = rng * 1664525u + 1013904223u;
+        float noise = (static_cast<float>((rng >> 16) & 0xFFFF) / 32767.5f) - 1.0f;
+        float signal = osc * (1.0f - noiseMix) + noise * noiseMix;
+
+        float attack = (t < 0.04f) ? (t / 0.04f) : 1.0f;
+        float decay = std::exp(-3.8f * t);
+        float amp = signal * attack * decay * volume;
+
+        if (amp > 1.0f) amp = 1.0f;
+        if (amp < -1.0f) amp = -1.0f;
+        samples[i] = static_cast<int16_t>(amp * 32000.0f);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// 合成 8 秒無縫循環深空環境配樂（所有頻率在 8 秒內皆為整數週期，循環零爆音）
+static Sound BuildAmbientSpaceBGM() {
+    const int sampleRate = 44100;
+    const int durationSec = 8;
+    const int frameCount = sampleRate * durationSec;
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+
+    for (int i = 0; i < frameCount; ++i) {
+        double t = static_cast<double>(i) / static_cast<double>(sampleRate);
+        double twoPi = 2.0 * static_cast<double>(PI);
+
+        // 深空低音鋪底（A2 + E3）
+        double padLow = 0.34 * std::sin(twoPi * 110.0 * t)
+            + 0.20 * std::sin(twoPi * 165.0 * t);
+
+        // 緩慢呼吸的高音合成墊（A3 + C4 + E4）
+        double lfo1 = 0.55 + 0.45 * std::sin(twoPi * 0.25 * t);
+        double lfo2 = 0.50 + 0.50 * std::sin(twoPi * 0.50 * t + 1.1);
+        double padMid = lfo1 * (0.18 * std::sin(twoPi * 220.0 * t)
+            + 0.12 * std::sin(twoPi * 261.25 * t))
+            + lfo2 * (0.10 * std::sin(twoPi * 330.0 * t));
+
+        // 輕柔脈衝節拍（每 0.5 秒一次低頻律動）
+        double pulseEnv = 0.5 + 0.5 * std::sin(twoPi * 2.0 * t - 1.5707963);
+        pulseEnv = pulseEnv * pulseEnv;
+        double bassPulse = 0.16 * pulseEnv * std::sin(twoPi * 55.0 * t);
+
+        double mixed = (padLow + padMid + bassPulse) * 0.42;
+        if (mixed > 1.0) mixed = 1.0;
+        if (mixed < -1.0) mixed = -1.0;
+        samples[i] = static_cast<int16_t>(mixed * 32000.0);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+static void ApplyAudioVolumes(const SynthAudio& audio, const GameSettings& settings) {
+    if (!audio.ready) return;
+
+    SetMasterVolume(settings.muted ? 0.0f : settings.masterVolume);
+    SetSoundVolume(audio.bgm, settings.musicVolume * 0.65f);
+
+    float sv = settings.sfxVolume;
+    SetSoundVolume(audio.sfxUiClick, sv);
+    SetSoundVolume(audio.sfxShoot, sv);
+    SetSoundVolume(audio.sfxDash, sv);
+    SetSoundVolume(audio.sfxHit, sv);
+    SetSoundVolume(audio.sfxShieldBlock, sv);
+    SetSoundVolume(audio.sfxShieldBreak, sv);
+    SetSoundVolume(audio.sfxExplosion, sv);
+    SetSoundVolume(audio.sfxBossExplosion, sv);
+    SetSoundVolume(audio.sfxPickup, sv);
+    SetSoundVolume(audio.sfxUltimate, sv);
+    SetSoundVolume(audio.sfxAlert, sv);
+}
+
+static void InitSynthAudio(SynthAudio& audio, const GameSettings& settings) {
+    InitAudioDevice();
+    if (!IsAudioDeviceReady()) {
+        audio.ready = false;
+        return;
+    }
+
+    audio.ready = true;
+    audio.bgm = BuildAmbientSpaceBGM();
+    audio.sfxUiClick = BuildToneSound(0.055f, 760.0f, 1120.0f, 2, 0.00f, 0.22f);
+    audio.sfxShoot = BuildToneSound(0.055f, 880.0f, 340.0f, 2, 0.04f, 0.14f);
+    audio.sfxDash = BuildToneSound(0.15f, 600.0f, 180.0f, 0, 0.40f, 0.25f);
+    audio.sfxHit = BuildToneSound(0.040f, 400.0f, 210.0f, 2, 0.20f, 0.14f);
+    audio.sfxShieldBlock = BuildToneSound(0.085f, 1200.0f, 920.0f, 0, 0.05f, 0.22f);
+    audio.sfxShieldBreak = BuildToneSound(0.30f, 760.0f, 110.0f, 1, 0.50f, 0.34f);
+    audio.sfxExplosion = BuildToneSound(0.26f, 230.0f, 55.0f, 1, 0.70f, 0.30f);
+    audio.sfxBossExplosion = BuildToneSound(0.75f, 185.0f, 35.0f, 1, 0.75f, 0.42f);
+    audio.sfxPickup = BuildToneSound(0.17f, 520.0f, 1080.0f, 2, 0.00f, 0.24f);
+    audio.sfxUltimate = BuildToneSound(0.36f, 260.0f, 880.0f, 2, 0.14f, 0.32f);
+    audio.sfxAlert = BuildToneSound(0.40f, 440.0f, 660.0f, 1, 0.10f, 0.28f);
+
+    ApplyAudioVolumes(audio, settings);
+    PlaySound(audio.bgm);
+}
+
+static void PlaySfx(const SynthAudio& audio, const GameSettings& settings, Sound snd) {
+    if (audio.ready && !settings.muted && settings.masterVolume > 0.001f && settings.sfxVolume > 0.001f) {
+        PlaySound(snd);
+    }
+}
+
+static void UnloadSynthAudio(SynthAudio& audio) {
+    if (!audio.ready) return;
+    UnloadSound(audio.bgm);
+    UnloadSound(audio.sfxUiClick);
+    UnloadSound(audio.sfxShoot);
+    UnloadSound(audio.sfxDash);
+    UnloadSound(audio.sfxHit);
+    UnloadSound(audio.sfxShieldBlock);
+    UnloadSound(audio.sfxShieldBreak);
+    UnloadSound(audio.sfxExplosion);
+    UnloadSound(audio.sfxBossExplosion);
+    UnloadSound(audio.sfxPickup);
+    UnloadSound(audio.sfxUltimate);
+    UnloadSound(audio.sfxAlert);
+    CloseAudioDevice();
+    audio.ready = false;
+}
+
+// ============================================================
+// 2. 粒子系統與微幅螢幕震動
 // ============================================================
 struct Particle {
     Vector2 pos{};
@@ -120,7 +306,7 @@ static void ClearFrozenVisualEffects(UltimateSystem& ult, Player& player) {
 }
 
 // ============================================================
-// 2. 深空視差星空背景
+// 3. 深空視差星空背景
 // ============================================================
 struct Star {
     Vector2 pos{};
@@ -255,7 +441,7 @@ static void DrawSpaceBackground(const SpaceBackground& bg) {
 }
 
 // ============================================================
-// 3. 科技感 UI 元件與 F10 除錯覆蓋層
+// 4. 科技感 UI 元件（面板、按鈕、滑桿、除錯覆蓋層）
 // ============================================================
 static void DrawTechPanel(int x, int y, int w, int h, Color fill, Color border) {
     DrawRectangle(x, y, w, h, fill);
@@ -274,6 +460,115 @@ static void DrawTechPanel(int x, int y, int w, int h, Color fill, Color border) 
     DrawLineEx({ fx, fy + fh }, { fx + cLen, fy + fh }, 3.0f, border);
     DrawLineEx({ fx + fw - cLen, fy + fh }, { fx + fw, fy + fh }, 3.0f, border);
     DrawLineEx({ fx + fw, fy + fh - cLen }, { fx + fw, fy + fh }, 3.0f, border);
+}
+
+static bool DrawTechButton(Rectangle rect, const char* label, int fontSize,
+    Color accent, bool highlighted = false) {
+    Vector2 m = GetMousePosition();
+    bool hovered = CheckCollisionPointRec(m, rect);
+    bool clicked = hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+
+    Color fill = highlighted
+        ? Fade(accent, hovered ? 0.42f : 0.30f)
+        : (hovered ? Fade(accent, 0.28f) : Fade(Color{ 14, 20, 38, 255 }, 0.88f));
+    Color border = (hovered || highlighted) ? WHITE : accent;
+
+    DrawRectangleRec(rect, fill);
+    DrawRectangleLinesEx(rect, (hovered || highlighted) ? 2.4f : 1.5f, border);
+
+    // 左側亮條
+    DrawRectangle(static_cast<int>(rect.x), static_cast<int>(rect.y),
+        4, static_cast<int>(rect.height), (hovered || highlighted) ? accent : Fade(accent, 0.6f));
+
+    int tw = MeasureText(label, fontSize);
+    int tx = static_cast<int>(rect.x + (rect.width - tw) * 0.5f);
+    int ty = static_cast<int>(rect.y + (rect.height - fontSize) * 0.5f);
+    DrawText(label, tx, ty, fontSize, (hovered || highlighted) ? WHITE : Color{ 220, 232, 248, 255 });
+
+    return clicked;
+}
+
+static bool DrawVolumeSlider(int sliderId, int& activeSlider, const char* label,
+    float x, float y, float width, float& value, Color fillCol) {
+    DrawText(label, static_cast<int>(x), static_cast<int>(y - 24), 17, WHITE);
+    DrawText(TextFormat("%d%%", static_cast<int>(std::round(value * 100.0f))),
+        static_cast<int>(x + width - 48), static_cast<int>(y - 24), 17, fillCol);
+
+    Rectangle track = { x, y, width, 16.0f };
+    Rectangle hitBox = { x - 8.0f, y - 10.0f, width + 16.0f, 36.0f };
+    Vector2 m = GetMousePosition();
+
+    bool changed = false;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(m, hitBox)) {
+        activeSlider = sliderId;
+    }
+    if (activeSlider == sliderId) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            float v = (m.x - x) / width;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+            if (std::fabs(v - value) > 0.001f) {
+                value = v;
+                changed = true;
+            }
+        }
+        else {
+            activeSlider = -1;
+        }
+    }
+
+    DrawRectangleRec(track, Color{ 28, 36, 56, 255 });
+    DrawRectangle(static_cast<int>(x), static_cast<int>(y),
+        static_cast<int>(width * value), 16, fillCol);
+    DrawRectangleLinesEx(track, 1.5f, Fade(WHITE, 0.7f));
+
+    // 拉桿圓鈕
+    float knobX = x + width * value;
+    float knobY = y + 8.0f;
+    DrawCircleV({ knobX, knobY }, (activeSlider == sliderId) ? 11.0f : 9.0f, WHITE);
+    DrawCircleLines(static_cast<int>(knobX), static_cast<int>(knobY),
+        (activeSlider == sliderId) ? 11.0f : 9.0f, fillCol);
+
+    return changed;
+}
+
+static int* GetKeyBindingSlot(KeyBindings& keys, int index) {
+    switch (index) {
+    case 0:  return &keys.moveUp;
+    case 1:  return &keys.moveDown;
+    case 2:  return &keys.moveLeft;
+    case 3:  return &keys.moveRight;
+    case 4:  return &keys.dash;
+    case 5:  return &keys.ultWheel;
+    case 6:  return &keys.ultCast;
+    case 7:  return &keys.ult1;
+    case 8:  return &keys.ult2;
+    case 9:  return &keys.ult3;
+    case 10: return &keys.ult4;
+    default: return nullptr;
+    }
+}
+
+static int CaptureAnyPressedKeyForRebind() {
+    int k = GetKeyPressed();
+    if (k == 0) {
+        const int extraKeys[] = {
+            KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT,
+            KEY_LEFT_CONTROL, KEY_RIGHT_CONTROL,
+            KEY_LEFT_ALT, KEY_RIGHT_ALT,
+            KEY_TAB, KEY_SPACE, KEY_ENTER, KEY_BACKSPACE,
+            KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
+        };
+        for (int candidate : extraKeys) {
+            if (IsKeyPressed(candidate)) {
+                k = candidate;
+                break;
+            }
+        }
+    }
+    // 保留 F1~F12 給展示／除錯快捷鍵，避免被覆蓋
+    if (k >= KEY_F1 && k <= KEY_F12) return 0;
+    return k;
 }
 
 static void DrawSciFiCrosshair(Vector2 m, bool ultReady) {
@@ -317,7 +612,7 @@ static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
     const std::vector<Particle>& particles,
     bool godMode) {
     int px = SCREEN_WIDTH - 235;
-    int py = godMode ? 104 : 76;
+    int py = godMode ? 124 : 96;
     DrawTechPanel(px, py, 215, 114, Fade(Color{ 10, 15, 28, 255 }, 0.84f), GREEN);
     DrawText("TELEMETRY [F10]", px + 10, py + 8, 13, GREEN);
     DrawText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
@@ -328,7 +623,7 @@ static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
 }
 
 // ============================================================
-// 4. 競技場與死亡／過場演出狀態
+// 5. 競技場與死亡／過場演出狀態
 // ============================================================
 struct ArenaManager {
     float summonTimer = 0.0f;
@@ -338,21 +633,17 @@ struct ArenaManager {
     const char* bannerText = nullptr;
     Color bannerColor = WHITE;
 
-    // 結算統計
     float elapsedTime = 0.0f;
     int enemiesDefeated = 0;
 
-    // Boss 瀕死連鎖爆炸
     bool bossDying = false;
     float bossDeathTimer = 0.0f;
     float bossExplosionTick = 0.0f;
 
-    // 玩家兩段爆炸死亡
     bool playerDying = false;
     float playerDeathTimer = 0.0f;
     bool playerSecondBlastDone = false;
 
-    // Boss 二階蓄能結束衝擊波
     bool bossShockwaveActive = false;
     float bossShockwaveRadius = 0.0f;
     bool bossShockwaveHitPlayer = false;
@@ -419,7 +710,8 @@ static int CountActiveGuards(const std::vector<Enemy>& enemies) {
 
 static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies,
-    std::vector<Particle>& particles, ScreenShake& shake) {
+    std::vector<Particle>& particles, ScreenShake& shake,
+    const SynthAudio& audio, const GameSettings& settings) {
     const float rSq = PLAYER_SHIELD_BREAK_RADIUS * PLAYER_SHIELD_BREAK_RADIUS;
 
     for (auto& b : bullets) {
@@ -444,11 +736,13 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
 
     SpawnParticles(particles, origin, 34, 140.0f, 400.0f, 3.0f, 6.2f, 0.32f, 0.62f, Color{ 110, 235, 255, 255 });
     TriggerShake(shake, 8.0f, 0.25f);
+    PlaySfx(audio, settings, audio.sfxShieldBreak);
 }
 
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     std::vector<Pickup>& pickups, std::vector<Particle>& particles,
-    ScreenShake& shake, bool sandboxMode, float dt) {
+    ScreenShake& shake, const SynthAudio& audio, const GameSettings& settings,
+    bool sandboxMode, float dt) {
     if (arena.bannerTimer > 0.0f) {
         arena.bannerTimer -= dt;
     }
@@ -467,6 +761,7 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
         SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
         SpawnParticles(particles, boss->pos, 26, 100.0f, 340.0f, 3.0f, 6.5f, 0.35f, 0.70f, GOLD);
         TriggerShake(shake, 9.5f, 0.35f);
+        PlaySfx(audio, settings, audio.sfxAlert);
     }
 
     if (sandboxMode) return;
@@ -517,7 +812,8 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
 
 static void DrawHUD(const Player& player, const ArenaManager& arena,
     const std::vector<Enemy>& enemies, int score,
-    bool magnetAssist, bool sandboxMode, bool godMode, bool showDebug) {
+    const GameSettings& settings, bool sandboxMode,
+    bool godMode, bool showDebug) {
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
@@ -538,7 +834,10 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawRectangle(20, 72, 220, 14, DARKGRAY);
     DrawRectangle(20, 72, static_cast<int>(220 * dashReady), 14, (dashReady >= 1.0f) ? YELLOW : ORANGE);
     DrawRectangleLines(20, 72, 220, 14, WHITE);
-    DrawText((dashReady >= 1.0f) ? "DASH READY [SPACE]" : "DASH RECHARGING...", 28, 73, 12, BLACK);
+    DrawText((dashReady >= 1.0f)
+        ? TextFormat("DASH READY [%s]", GetKeyDisplayName(settings.keys.dash))
+        : "DASH RECHARGING...",
+        28, 73, 12, BLACK);
 
     int buffY = 94;
     if (player.twinShotTimer > 0.0f) {
@@ -562,14 +861,16 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
     }
     else {
-        DrawText(magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
-            SCREEN_WIDTH - 235, 50, 15, magnetAssist ? SKYBLUE : LIGHTGRAY);
+        DrawText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
+            SCREEN_WIDTH - 235, 50, 15, settings.magnetAssist ? SKYBLUE : LIGHTGRAY);
     }
+    DrawText(settings.muted ? "[V] AUDIO: MUTED" : "[V] AUDIO: ON",
+        SCREEN_WIDTH - 235, 70, 13, settings.muted ? GRAY : GREEN);
 
     if (godMode) {
-        DrawRectangle(SCREEN_WIDTH - 235, 72, 215, 24, Fade(GOLD, 0.22f));
-        DrawRectangleLines(SCREEN_WIDTH - 235, 72, 215, 24, GOLD);
-        DrawText("GOD MODE [F2]: ON", SCREEN_WIDTH - 222, 77, 15, GOLD);
+        DrawRectangle(SCREEN_WIDTH - 235, 90, 215, 24, Fade(GOLD, 0.22f));
+        DrawRectangleLines(SCREEN_WIDTH - 235, 90, 215, 24, GOLD);
+        DrawText("GOD MODE [F2]: ON", SCREEN_WIDTH - 222, 95, 15, GOLD);
     }
 
     const Enemy* boss = FindActiveBoss(enemies);
@@ -619,73 +920,249 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     }
 }
 
-static void DrawMainMenu(bool magnetAssist) {
+// ============================================================
+// 6. 主選單、三頁式設定畫面與結算畫面
+// ============================================================
+// 回傳值: 0=無動作, 1=進入遊戲, 2=測試房間, 3=設定, 4=退出遊戲
+static int DrawMainMenuUI(const GameSettings& settings) {
+    // 標題與裝飾線
     const char* title = "PHANTOM DASH";
-    int titleW = MeasureText(title, 56);
-    DrawText(title, (SCREEN_WIDTH - titleW) / 2 + 3, 68, 56, Fade(BLUE, 0.5f));
-    DrawText(title, (SCREEN_WIDTH - titleW) / 2, 65, 56, Color{ 115, 225, 255, 255 });
+    int titleW = MeasureText(title, 62);
+    DrawText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 108, 62, Fade(BLUE, 0.55f));
+    DrawText(title, (SCREEN_WIDTH - titleW) / 2, 104, 62, Color{ 115, 225, 255, 255 });
 
     const char* sub = "DEEP SPACE BULLET-HELL BOSS ARENA";
-    int subW = MeasureText(sub, 19);
-    DrawText(sub, (SCREEN_WIDTH - subW) / 2, 128, 19, LIGHTGRAY);
+    int subW = MeasureText(sub, 20);
+    DrawText(sub, (SCREEN_WIDTH - subW) / 2, 174, 20, LIGHTGRAY);
 
-    // 左卡片：操作與護盾系統
-    int leftX = 160;
-    int cardY = 175;
-    int cardW = 460;
-    int cardH = 242;
-    DrawTechPanel(leftX, cardY, cardW, cardH, Fade(Color{ 12, 18, 34, 255 }, 0.84f), SKYBLUE);
-    DrawText("FLIGHT & COMBAT SYSTEMS", leftX + 20, cardY + 16, 18, SKYBLUE);
-    DrawLine(leftX + 20, cardY + 42, leftX + cardW - 20, cardY + 42, Fade(SKYBLUE, 0.35f));
+    // 中央主選單按鈕卡片
+    int cardW = 420;
+    int cardH = 345;
+    int cardX = (SCREEN_WIDTH - cardW) / 2;
+    int cardY = 232;
+    DrawTechPanel(cardX, cardY, cardW, cardH, Fade(Color{ 10, 15, 30, 255 }, 0.84f), SKYBLUE);
 
-    DrawText("[WASD]          Thruster Movement", leftX + 20, cardY + 56, 16, WHITE);
-    DrawText("[Mouse / LMB]   Aim & Fire Energy Bolts", leftX + 20, cardY + 84, 16, WHITE);
-    DrawText("[SPACE]         Phantom Dash (Invincible)", leftX + 20, cardY + 112, 16, YELLOW);
-    DrawText("[1-Layer Shield] Absorbs 1 hit & blasts bullets", leftX + 20, cardY + 144, 15, Color{ 110, 235, 255, 255 });
-    DrawText("[Field Drops]   Heal, Shield, Rapid & Twin Gun", leftX + 20, cardY + 172, 15, GREEN);
-    DrawText("[ESC] Pause   |   [F10] Telemetry & Hitboxes", leftX + 20, cardY + 202, 15, LIGHTGRAY);
+    int action = 0;
+    float btnX = static_cast<float>(cardX + 45);
+    float btnW = static_cast<float>(cardW - 90);
+    float btnH = 56.0f;
 
-    // 右卡片：4 種戰術大招
-    int rightX = 660;
-    DrawTechPanel(rightX, cardY, cardW, cardH, Fade(Color{ 12, 18, 34, 255 }, 0.84f), GOLD);
-    DrawText("TACTICAL ULTIMATES [HOLD SHIFT / 1-4]", rightX + 20, cardY + 16, 18, GOLD);
-    DrawLine(rightX + 20, cardY + 42, rightX + cardW - 20, cardY + 42, Fade(GOLD, 0.35f));
+    if (DrawTechButton({ btnX, static_cast<float>(cardY + 34),  btnW, btnH }, "START GAME", 22, SKYBLUE)) action = 1;
+    if (DrawTechButton({ btnX, static_cast<float>(cardY + 108), btnW, btnH }, "DEMO SANDBOX", 22, GOLD))    action = 2;
+    if (DrawTechButton({ btnX, static_cast<float>(cardY + 182), btnW, btnH }, "SETTINGS", 22, GREEN))   action = 3;
+    if (DrawTechButton({ btnX, static_cast<float>(cardY + 256), btnW, btnH }, "EXIT GAME", 22, RED))     action = 4;
 
-    DrawText("[1 / UP]    CHRONO  - 75% Slow-Mo & Invuln", rightX + 20, cardY + 58, 15, SKYBLUE);
-    DrawText("[2 / RIGHT] NOVA    - Screen-Wide Bullet Clear", rightX + 20, cardY + 88, 15, ORANGE);
-    DrawText("[3 / DOWN]  RESTORE - Full HP/Shield + 4s Invuln", rightX + 20, cardY + 118, 15, GREEN);
-    DrawText("[4 / LEFT]  LASER   - Piercing Plasma Beam", rightX + 20, cardY + 148, 15, MAGENTA);
-    DrawText("Cast with [Right-Click] or [E] at 100% Energy", rightX + 20, cardY + 194, 15, WHITE);
+    // 底部狀態提示
+    const char* footer = TextFormat("MODE: %s   |   AUDIO: %s   |   View Controls in SETTINGS",
+        settings.magnetAssist ? "EASY (MAGNET)" : "NORMAL",
+        settings.muted ? "MUTED" : "ON");
+    int fw = MeasureText(footer, 15);
+    DrawText(footer, (SCREEN_WIDTH - fw) / 2, 620, 15, GRAY);
 
-    // 下方模式設定與開始卡片
-    int botX = 290;
-    int botY = 446;
-    int botW = 700;
-    int botH = 195;
-    DrawTechPanel(botX, botY, botW, botH, Fade(Color{ 10, 15, 28, 255 }, 0.86f), Color{ 135, 225, 255, 255 });
-
-    const char* assistText = magnetAssist
-        ? "[M] Pickup Magnet Assist: ON (Easy Mode)"
-        : "[M] Pickup Magnet Assist: OFF (Normal Mode)";
-    int atW = MeasureText(assistText, 19);
-    DrawText(assistText, (SCREEN_WIDTH - atW) / 2, botY + 24, 19, magnetAssist ? SKYBLUE : ORANGE);
-
-    DrawLine(botX + 40, botY + 62, botX + botW - 40, botY + 62, Fade(WHITE, 0.2f));
-
-    const char* startText = "PRESS [ENTER] TO LAUNCH BOSS BATTLE";
-    int stW = MeasureText(startText, 25);
-    DrawText(startText, (SCREEN_WIDTH - stW) / 2, botY + 86, 25, YELLOW);
-
-    const char* sbText = "PRESS [TAB] TO ENTER DEMO SANDBOX";
-    int sbW = MeasureText(sbText, 21);
-    DrawText(sbText, (SCREEN_WIDTH - sbW) / 2, botY + 134, 21, GOLD);
+    return action;
 }
 
-static void DrawEndScreenCard(bool victory, int score, const ArenaManager& arena) {
+// 回傳 true 代表玩家按下返回
+static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio,
+    int& activeTab, int& rebindingIndex, int& activeSlider) {
+    DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.52f));
+
+    int px = 190;
+    int py = 58;
+    int pw = 900;
+    int ph = 604;
+    DrawTechPanel(px, py, pw, ph, Fade(Color{ 10, 15, 30, 255 }, 0.94f), SKYBLUE);
+
+    DrawText("SETTINGS", px + 28, py + 22, 32, Color{ 115, 225, 255, 255 });
+
+    // 上方 3 個分頁按鈕
+    const char* tabLabels[3] = { "AUDIO & GAME", "KEYBINDINGS", "HOW TO PLAY" };
+    const Color tabColors[3] = { SKYBLUE, GOLD, GREEN };
+    for (int i = 0; i < 3; ++i) {
+        Rectangle tabRect = { static_cast<float>(px + 225 + i * 212), static_cast<float>(py + 18), 198.0f, 40.0f };
+        if (DrawTechButton(tabRect, tabLabels[i], 16, tabColors[i], activeTab == i)) {
+            PlaySfx(audio, settings, audio.sfxUiClick);
+            activeTab = i;
+            rebindingIndex = -1;
+            activeSlider = -1;
+        }
+    }
+
+    DrawLine(px + 24, py + 72, px + pw - 24, py + 72, Fade(SKYBLUE, 0.35f));
+
+    // === 分頁 0：音量與輔助設定 ===
+    if (activeTab == 0) {
+        float sx = static_cast<float>(px + 90);
+        float sw = 500.0f;
+        bool volChanged = false;
+
+        if (DrawVolumeSlider(0, activeSlider, "MASTER VOLUME", sx, static_cast<float>(py + 145), sw,
+            settings.masterVolume, SKYBLUE)) {
+            volChanged = true;
+        }
+        if (DrawVolumeSlider(1, activeSlider, "MUSIC VOLUME (BGM)", sx, static_cast<float>(py + 225), sw,
+            settings.musicVolume, Color{ 165, 130, 255, 255 })) {
+            volChanged = true;
+        }
+        if (DrawVolumeSlider(2, activeSlider, "SOUND EFFECTS (SFX)", sx, static_cast<float>(py + 305), sw,
+            settings.sfxVolume, GOLD)) {
+            volChanged = true;
+        }
+
+        if (volChanged) {
+            ApplyAudioVolumes(audio, settings);
+        }
+
+        // 右側「試聽音效」與「一鍵靜音」按鈕
+        if (DrawTechButton({ sx + sw + 34.0f, static_cast<float>(py + 132), 185.0f, 44.0f },
+            settings.muted ? "MUTE: ON" : "MUTE: OFF", 16,
+            settings.muted ? RED : GREEN, settings.muted)) {
+            settings.muted = !settings.muted;
+            ApplyAudioVolumes(audio, settings);
+            PlaySfx(audio, settings, audio.sfxUiClick);
+        }
+        if (DrawTechButton({ sx + sw + 34.0f, static_cast<float>(py + 292), 185.0f, 44.0f },
+            "TEST SFX", 16, GOLD)) {
+            PlaySfx(audio, settings, audio.sfxPickup);
+        }
+
+        DrawLine(px + 60, py + 362, px + pw - 60, py + 362, Fade(WHITE, 0.16f));
+
+        // 遊戲輔助選項（磁吸）
+        DrawText("GAMEPLAY ASSIST", px + 90, py + 386, 18, SKYBLUE);
+        DrawText("Auto-pull nearby drops toward your ship (recommended for Easy mode).",
+            px + 90, py + 414, 15, LIGHTGRAY);
+
+        if (DrawTechButton({ static_cast<float>(px + 90), static_cast<float>(py + 448), 320.0f, 44.0f },
+            settings.magnetAssist ? "PICKUP MAGNET: ON (EASY)" : "PICKUP MAGNET: OFF (NORMAL)",
+            16, settings.magnetAssist ? SKYBLUE : ORANGE, settings.magnetAssist)) {
+            settings.magnetAssist = !settings.magnetAssist;
+            PlaySfx(audio, settings, audio.sfxUiClick);
+        }
+
+        if (DrawTechButton({ static_cast<float>(px + 545), static_cast<float>(py + 448), 265.0f, 44.0f },
+            "RESET AUDIO DEFAULTS", 15, GRAY)) {
+            settings.masterVolume = 0.80f;
+            settings.musicVolume = 0.55f;
+            settings.sfxVolume = 0.80f;
+            settings.muted = false;
+            ApplyAudioVolumes(audio, settings);
+            PlaySfx(audio, settings, audio.sfxUiClick);
+        }
+    }
+    // === 分頁 1：自訂按鍵 ===
+    else if (activeTab == 1) {
+        const char* actionNames[11] = {
+            "Move Up", "Move Down", "Move Left", "Move Right", "Phantom Dash",
+            "Ultimate Wheel", "Cast Ultimate", "Ult 1: Chrono", "Ult 2: Nova", "Ult 3: Restore", "Ult 4: Laser"
+        };
+
+        DrawText("Click any key button, then press a new key to rebind (ESC to cancel).",
+            px + 42, py + 90, 16, LIGHTGRAY);
+
+        for (int i = 0; i < 11; ++i) {
+            bool rightCol = (i >= 5);
+            int row = rightCol ? (i - 5) : i;
+            float rx = static_cast<float>(rightCol ? (px + 468) : (px + 42));
+            float ry = static_cast<float>(py + 128 + row * 56);
+
+            DrawText(actionNames[i], static_cast<int>(rx), static_cast<int>(ry + 12), 17, WHITE);
+
+            int* slot = GetKeyBindingSlot(settings.keys, i);
+            bool listening = (rebindingIndex == i);
+            const char* keyLabel = listening ? "PRESS KEY..." : GetKeyDisplayName(*slot);
+
+            Rectangle btnRect = { rx + 190.0f, ry, 195.0f, 42.0f };
+            if (DrawTechButton(btnRect, keyLabel, 16, listening ? YELLOW : SKYBLUE, listening)) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
+                rebindingIndex = listening ? -1 : i;
+            }
+        }
+
+        DrawText("Fixed Controls: Mouse = Aim  |  LMB = Shoot  |  RMB = Alt Cast  |  F1-F10 = Demo/Debug",
+            px + 42, py + 478, 14, GRAY);
+
+        if (DrawTechButton({ static_cast<float>(px + 42), static_cast<float>(py + 520), 230.0f, 44.0f },
+            "RESET DEFAULT KEYS", 15, ORANGE)) {
+            settings.keys = KeyBindings{};
+            rebindingIndex = -1;
+            PlaySfx(audio, settings, audio.sfxUiClick);
+        }
+    }
+    // === 分頁 2：遊戲操作與機制說明（動態顯示自訂鍵位） ===
+    else {
+        const KeyBindings& k = settings.keys;
+        int lx = px + 36;
+        int rx = px + 468;
+        int cy = py + 94;
+
+        // 左欄：飛行與戰鬥操作
+        DrawTechPanel(lx, cy, 404, 412, Fade(Color{ 14, 22, 42, 255 }, 0.82f), SKYBLUE);
+        DrawText("FLIGHT & COMBAT CONTROLS", lx + 18, cy + 16, 18, SKYBLUE);
+        DrawLine(lx + 18, cy + 42, lx + 386, cy + 42, Fade(SKYBLUE, 0.35f));
+
+        DrawText(TextFormat("[%s/%s/%s/%s]  Move Ship",
+            GetKeyDisplayName(k.moveUp), GetKeyDisplayName(k.moveLeft),
+            GetKeyDisplayName(k.moveDown), GetKeyDisplayName(k.moveRight)),
+            lx + 18, cy + 56, 15, WHITE);
+        DrawText("[Mouse / LMB]   Aim & Fire Energy Bolts", lx + 18, cy + 84, 15, WHITE);
+        DrawText(TextFormat("[%s]  Phantom Dash (Invincible)", GetKeyDisplayName(k.dash)),
+            lx + 18, cy + 112, 15, YELLOW);
+        DrawText(TextFormat("[Hold %s]  Tactical Slow-Mo Wheel", GetKeyDisplayName(k.ultWheel)),
+            lx + 18, cy + 140, 15, GOLD);
+        DrawText(TextFormat("[RMB / %s]  Cast Ultimate (at 100%%)", GetKeyDisplayName(k.ultCast)),
+            lx + 18, cy + 168, 15, GOLD);
+
+        DrawLine(lx + 18, cy + 204, lx + 386, cy + 204, Fade(WHITE, 0.16f));
+        DrawText("DEFENSE & FIELD DROPS", lx + 18, cy + 218, 17, Color{ 110, 235, 255, 255 });
+        DrawText("1-Layer Shield: Absorbs 1 hit, clears nearby", lx + 18, cy + 248, 14, LIGHTGRAY);
+        DrawText("bullets, knocks enemies back + 1.6s invuln.", lx + 18, cy + 268, 14, LIGHTGRAY);
+        DrawText("+ [HP] Green Cross:   Restore 20 HP", lx + 18, cy + 300, 14, GREEN);
+        DrawText("+ [S]  Blue Hex:      Restore 1-Layer Shield", lx + 18, cy + 324, 14, SKYBLUE);
+        DrawText("+ [R]  Orange Gem:    8s Rapid Fire & Speed", lx + 18, cy + 348, 14, ORANGE);
+        DrawText("+ [2X] Gold Emblem:   8s Twin Barrel Cannons", lx + 18, cy + 372, 14, GOLD);
+
+        // 右欄：四大戰術大招與快捷鍵
+        DrawTechPanel(rx, cy, 396, 412, Fade(Color{ 14, 22, 42, 255 }, 0.82f), GOLD);
+        DrawText("4 TACTICAL ULTIMATES", rx + 18, cy + 16, 18, GOLD);
+        DrawLine(rx + 18, cy + 42, rx + 378, cy + 42, Fade(GOLD, 0.35f));
+
+        DrawText(TextFormat("[%s / UP] CHRONO AEGIS", GetKeyDisplayName(k.ult1)), rx + 18, cy + 56, 15, SKYBLUE);
+        DrawText("75% slow-motion + 4.5s invulnerability.", rx + 26, cy + 78, 13, LIGHTGRAY);
+
+        DrawText(TextFormat("[%s / RIGHT] NOVA PULSE", GetKeyDisplayName(k.ult2)), rx + 18, cy + 112, 15, ORANGE);
+        DrawText("Clears all enemy bullets & shatters shields.", rx + 26, cy + 134, 13, LIGHTGRAY);
+
+        DrawText(TextFormat("[%s / DOWN] AEGIS RESTORE", GetKeyDisplayName(k.ult3)), rx + 18, cy + 168, 15, GREEN);
+        DrawText("Full HP + 1-Layer Shield + 4.0s invuln.", rx + 26, cy + 190, 13, LIGHTGRAY);
+
+        DrawText(TextFormat("[%s / LEFT] HYPER LASER", GetKeyDisplayName(k.ult4)), rx + 18, cy + 224, 15, MAGENTA);
+        DrawText("2.2s piercing beam that burns through shields.", rx + 26, cy + 246, 13, LIGHTGRAY);
+
+        DrawLine(rx + 18, cy + 282, rx + 378, cy + 282, Fade(WHITE, 0.16f));
+        DrawText("SYSTEM & SHOWCASE KEYS", rx + 18, cy + 296, 16, WHITE);
+        DrawText("[ESC] Pause Menu     |   [V] Quick Mute", rx + 18, cy + 324, 14, LIGHTGRAY);
+        DrawText("[F2]  God Mode       |   [F10] FPS & Hitboxes", rx + 18, cy + 348, 14, LIGHTGRAY);
+        DrawText("[F1-F9] Demo Sandbox Spawners & Reset", rx + 18, cy + 372, 14, GOLD);
+    }
+
+    // 底部返回按鈕
+    if (DrawTechButton({ static_cast<float>(px + pw - 210), static_cast<float>(py + ph - 66), 178.0f, 44.0f },
+        "BACK [ESC]", 17, SKYBLUE)) {
+        PlaySfx(audio, settings, audio.sfxUiClick);
+        rebindingIndex = -1;
+        activeSlider = -1;
+        return true;
+    }
+    return false;
+}
+
+// 回傳值: 0=無動作, 1=再玩一次, 2=回主選單
+static int DrawEndScreenCardUI(bool victory, int score, const ArenaManager& arena) {
     DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
 
     int cw = 540;
-    int ch = 290;
+    int ch = 315;
     int cx = (SCREEN_WIDTH - cw) / 2;
     int cy = (SCREEN_HEIGHT - ch) / 2;
     Color theme = victory ? GOLD : RED;
@@ -704,21 +1181,31 @@ static void DrawEndScreenCard(bool victory, int score, const ArenaManager& arena
     DrawText(TextFormat("COMBAT TIME:      %02d:%02d", mins, secs), cx + 95, cy + 132, 22, SKYBLUE);
     DrawText(TextFormat("MINIONS CLEARED:  %d", arena.enemiesDefeated), cx + 95, cy + 166, 22, LIGHTGRAY);
 
-    const char* prompt = "[ENTER / R] Play Again   |   [B] Back to Menu";
-    int pw = MeasureText(prompt, 20);
-    DrawText(prompt, (SCREEN_WIDTH - pw) / 2, cy + 230, 20, YELLOW);
+    int action = 0;
+    if (DrawTechButton({ static_cast<float>(cx + 55),  static_cast<float>(cy + 234), 205.0f, 48.0f }, "PLAY AGAIN [R]", 17, YELLOW)) action = 1;
+    if (DrawTechButton({ static_cast<float>(cx + 280), static_cast<float>(cy + 234), 205.0f, 48.0f }, "MAIN MENU [B]", 17, SKYBLUE)) action = 2;
+    return action;
 }
 
 // ============================================================
-// 5. 主程式迴圈
+// 7. 主程式迴圈
 // ============================================================
 int main() {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Phantom Dash - Deep Space Arena");
     SetTargetFPS(TARGET_FPS);
     SetExitKey(KEY_NULL);
 
+    GameSettings settings{};
+    SynthAudio audio{};
+    InitSynthAudio(audio, settings);
+
     GameState state = GameState::MENU;
-    bool magnetAssist = false;
+    GameState settingsReturnState = GameState::MENU;
+    int settingsTab = 0;
+    int rebindingIndex = -1;
+    int activeSlider = -1;
+    bool shouldExit = false;
+
     bool sandboxMode = false;
     bool godMode = false;
     bool showDebug = false;
@@ -738,24 +1225,67 @@ int main() {
 
     ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
 
-    while (!WindowShouldClose()) {
+    while (!WindowShouldClose() && !shouldExit) {
         float dt = GetFrameTime();
+
+        // 保持背景深空配樂無縫循環
+        if (audio.ready && !IsSoundPlaying(audio.bgm)) {
+            PlaySound(audio.bgm);
+        }
+
+        // 全域快速靜音（正在綁定按鍵時略過，避免把 V 綁鍵時順便靜音）
+        if (rebindingIndex == -1 && IsKeyPressed(KEY_V)) {
+            settings.muted = !settings.muted;
+            ApplyAudioVolumes(audio, settings);
+        }
 
         // --- UPDATE ---
         if (state == GameState::MENU) {
             UpdateSpaceBackground(spaceBg, dt, false);
-            if (IsKeyPressed(KEY_M)) {
-                magnetAssist = !magnetAssist;
-            }
             if (IsKeyPressed(KEY_ENTER)) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
                 sandboxMode = false;
                 ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_TAB)) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
                 sandboxMode = true;
                 ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
                 state = GameState::PLAYING;
+            }
+        }
+        else if (state == GameState::SETTINGS) {
+            UpdateSpaceBackground(spaceBg, dt * 0.45f, false);
+
+            // 正在監聽按鍵綁定
+            if (rebindingIndex != -1) {
+                if (IsKeyPressed(KEY_ESCAPE)) {
+                    rebindingIndex = -1;
+                }
+                else {
+                    int newKey = CaptureAnyPressedKeyForRebind();
+                    if (newKey != 0) {
+                        int* targetSlot = GetKeyBindingSlot(settings.keys, rebindingIndex);
+                        int oldKey = *targetSlot;
+                        // 若其他動作原本綁了這個鍵，自動互換避免重複
+                        for (int i = 0; i < 11; ++i) {
+                            if (i == rebindingIndex) continue;
+                            int* other = GetKeyBindingSlot(settings.keys, i);
+                            if (*other == newKey) {
+                                *other = oldKey;
+                            }
+                        }
+                        *targetSlot = newKey;
+                        rebindingIndex = -1;
+                        PlaySfx(audio, settings, audio.sfxUiClick);
+                    }
+                }
+            }
+            else if (IsKeyPressed(KEY_ESCAPE)) {
+                activeSlider = -1;
+                PlaySfx(audio, settings, audio.sfxUiClick);
+                state = settingsReturnState;
             }
         }
         else if (state == GameState::PLAYING) {
@@ -782,6 +1312,7 @@ int main() {
                     SpawnParticles(particles, blastPos, 28, 90.0f, 360.0f, 4.0f, 9.0f, 0.35f, 0.75f, blastCol);
                     SpawnParticles(particles, blastPos, 14, 60.0f, 240.0f, 3.0f, 6.5f, 0.25f, 0.55f, WHITE);
                     TriggerShake(shake, 8.5f, 0.22f);
+                    PlaySfx(audio, settings, audio.sfxExplosion);
                 }
 
                 if (arena.bossDeathTimer <= 0.0f) {
@@ -796,6 +1327,7 @@ int main() {
                     SpawnParticles(particles, { BOSS_POS_X, BOSS_POS_Y }, 70, 90.0f, 420.0f, 4.0f, 9.5f, 0.55f, 1.15f, MAGENTA);
                     SpawnParticles(particles, { BOSS_POS_X, BOSS_POS_Y }, 45, 80.0f, 320.0f, 3.5f, 8.0f, 0.45f, 0.95f, WHITE);
                     TriggerShake(shake, 16.0f, 0.6f);
+                    PlaySfx(audio, settings, audio.sfxBossExplosion);
 
                     arena.bossDying = false;
                     if (!sandboxMode) {
@@ -818,6 +1350,7 @@ int main() {
                     SpawnParticles(particles, player.pos, 55, 90.0f, 380.0f, 4.0f, 8.5f, 0.45f, 1.0f, ORANGE);
                     SpawnParticles(particles, player.pos, 35, 70.0f, 260.0f, 3.0f, 7.0f, 0.35f, 0.8f, WHITE);
                     TriggerShake(shake, 15.0f, 0.5f);
+                    PlaySfx(audio, settings, audio.sfxBossExplosion);
                 }
 
                 if (arena.playerDeathTimer <= 0.0f) {
@@ -883,7 +1416,7 @@ int main() {
                     }
                 }
 
-                UpdateUltimateWheelInput(ult);
+                UpdateUltimateWheelInput(ult, settings.keys);
                 bool wheelOpen = IsUltimateWheelOpen(ult);
 
                 float simScale = wheelOpen ? ULT_WHEEL_TIME_SCALE : 1.0f;
@@ -909,11 +1442,16 @@ int main() {
                 Color ultColor = GetSelectedUltimateColor(ult);
 
                 bool wasDashing = player.isDashing;
-                UpdatePlayer(player, bullets, playerMoveDt, skillCdDt, playerRealDt,
+                size_t prevBullets = bullets.size();
+                UpdatePlayer(player, bullets, settings.keys, playerMoveDt, skillCdDt, playerRealDt,
                     allowShooting, ultReady, ultColor);
 
                 if (!wasDashing && player.isDashing) {
                     SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.2f, 4.5f, 0.18f, 0.38f, SKYBLUE);
+                    PlaySfx(audio, settings, audio.sfxDash);
+                }
+                if (bullets.size() > prevBullets) {
+                    PlaySfx(audio, settings, audio.sfxShoot);
                 }
 
                 std::vector<bool> enemyAliveBeforeUlt(enemies.size(), false);
@@ -923,11 +1461,13 @@ int main() {
 
                 bool wasUltActive = IsUltimateActive(ult);
                 bool wasNovaActive = ult.novaActive;
-                UpdateUltimate(ult, player, bullets, enemies, pickups, score, ultActiveDt, skillCdDt, allowUltCast);
+                UpdateUltimate(ult, player, bullets, enemies, pickups, settings.keys,
+                    score, ultActiveDt, skillCdDt, allowUltCast);
 
                 if ((!wasUltActive && IsUltimateActive(ult)) || (!wasNovaActive && ult.novaActive)) {
                     TriggerShake(shake, 6.5f, 0.22f);
                     SpawnParticles(particles, player.pos, 24, 110.0f, 320.0f, 3.0f, 5.8f, 0.28f, 0.56f, ultColor);
+                    PlaySfx(audio, settings, audio.sfxUltimate);
                 }
                 if (IsUltimateChannelingLaser(ult)) {
                     TriggerShake(shake, 1.5f, 0.08f);
@@ -937,6 +1477,7 @@ int main() {
                     if (enemyAliveBeforeUlt[i] && !enemies[i].active && enemies[i].type != EnemyType::BOSS) {
                         ++arena.enemiesDefeated;
                         SpawnEnemyDeathParticles(particles, shake, enemies[i]);
+                        PlaySfx(audio, settings, audio.sfxExplosion);
                     }
                 }
 
@@ -947,12 +1488,13 @@ int main() {
                 for (const auto& p : pickups) {
                     if (p.active && p.lifeTimer > pickupDt) ++activePickupsBefore;
                 }
-                UpdatePickups(pickups, player, pickupDt, magnetAssist);
+                UpdatePickups(pickups, player, pickupDt, settings.magnetAssist);
                 if (static_cast<int>(pickups.size()) < activePickupsBefore) {
                     SpawnParticles(particles, player.pos, 14, 80.0f, 230.0f, 2.5f, 4.8f, 0.22f, 0.44f, GOLD);
+                    PlaySfx(audio, settings, audio.sfxPickup);
                 }
 
-                UpdateArena(arena, enemies, pickups, particles, shake, sandboxMode, arenaDt);
+                UpdateArena(arena, enemies, pickups, particles, shake, audio, settings, sandboxMode, arenaDt);
 
                 Enemy* activeBoss = FindActiveBoss(enemies);
                 if (activeBoss != nullptr && activeBoss->phase2ShockwavePending) {
@@ -962,6 +1504,7 @@ int main() {
                     arena.bossShockwaveHitPlayer = false;
                     TriggerShake(shake, 11.0f, 0.38f);
                     SpawnParticles(particles, activeBoss->pos, 60, 160.0f, 480.0f, 4.0f, 8.5f, 0.45f, 0.85f, GOLD);
+                    PlaySfx(audio, settings, audio.sfxUltimate);
                 }
                 if (arena.bossShockwaveActive) {
                     arena.bossShockwaveRadius += 1550.0f * dt * totalSlow;
@@ -975,7 +1518,7 @@ int main() {
                                 player.invulnTimer = PLAYER_SHIELD_BREAK_INVULN;
                                 player.shieldBreakWaveTimer = PLAYER_SHIELD_BREAK_WAVE_TIME;
                                 player.shieldBreakOrigin = player.pos;
-                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
+                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake, audio, settings);
                             }
                         }
                     }
@@ -992,6 +1535,7 @@ int main() {
                     if (mergedShield && TryBlockWithMergedShield(enemies, b.pos, b.damage)) {
                         b.active = false;
                         SpawnParticles(particles, b.pos, 8, 80.0f, 230.0f, 2.2f, 4.2f, 0.16f, 0.32f, GOLD);
+                        PlaySfx(audio, settings, audio.sfxShieldBlock);
                         mergedShield = HasMergedGuardShield(enemies);
                         continue;
                     }
@@ -1003,6 +1547,7 @@ int main() {
                             if (TryBlockWithShield(e, b.pos, b.damage)) {
                                 b.active = false;
                                 SpawnParticles(particles, b.pos, 7, 70.0f, 210.0f, 2.0f, 3.8f, 0.14f, 0.30f, SKYBLUE);
+                                PlaySfx(audio, settings, audio.sfxShieldBlock);
                                 break;
                             }
                         }
@@ -1011,6 +1556,7 @@ int main() {
                             b.active = false;
                             if (IsEnemyInvulnerable(e)) {
                                 SpawnParticles(particles, b.pos, 6, 80.0f, 220.0f, 2.0f, 4.0f, 0.14f, 0.28f, GOLD);
+                                PlaySfx(audio, settings, audio.sfxShieldBlock);
                                 break;
                             }
 
@@ -1018,6 +1564,7 @@ int main() {
                             e.hitFlashTimer = 0.08f;
                             AddUltimateEnergy(ult, ULT_ENERGY_ON_HIT);
                             SpawnParticles(particles, b.pos, 5, 60.0f, 180.0f, 2.0f, 3.6f, 0.14f, 0.26f, b.color);
+                            PlaySfx(audio, settings, audio.sfxHit);
 
                             if (e.hp <= 0) {
                                 if (e.type == EnemyType::BOSS) {
@@ -1028,6 +1575,7 @@ int main() {
                                     score += e.scoreValue;
                                     ++arena.enemiesDefeated;
                                     SpawnEnemyDeathParticles(particles, shake, e);
+                                    PlaySfx(audio, settings, audio.sfxExplosion);
                                     AddUltimateEnergy(ult, ULT_ENERGY_ON_KILL);
                                     MaybeSpawnEnemyDrop(pickups, e.pos, e.type == EnemyType::SHIELDED_GUARD);
                                     mergedShield = HasMergedGuardShield(enemies);
@@ -1068,11 +1616,12 @@ int main() {
                         if (CheckCollisionCircles(b.pos, b.radius, player.pos, player.radius)) {
                             b.active = false;
                             if (DamagePlayer(player, b.damage)) {
-                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
+                                TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake, audio, settings);
                             }
                             else {
                                 SpawnParticles(particles, player.pos, 16, 90.0f, 260.0f, 2.5f, 5.2f, 0.22f, 0.45f, RED);
                                 TriggerShake(shake, 6.0f, 0.20f);
+                                PlaySfx(audio, settings, audio.sfxExplosion);
                             }
                             break;
                         }
@@ -1093,11 +1642,12 @@ int main() {
                                 else if (!IsPlayerInvincible(player)) {
                                     bool shieldBroke = DamagePlayer(player, e.contactDamage);
                                     if (shieldBroke) {
-                                        TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake);
+                                        TriggerShieldBreakBlast(player.pos, bullets, enemies, particles, shake, audio, settings);
                                     }
                                     else {
                                         SpawnParticles(particles, player.pos, 14, 90.0f, 250.0f, 2.5f, 4.8f, 0.20f, 0.42f, RED);
                                         TriggerShake(shake, 5.5f, 0.18f);
+                                        PlaySfx(audio, settings, audio.sfxExplosion);
                                         if (e.type == EnemyType::CHASER) {
                                             ApplyEnemyKnockback(e, player.pos);
                                         }
@@ -1119,14 +1669,12 @@ int main() {
                     SpawnParticles(particles, player.pos, 40, 80.0f, 300.0f, 3.0f, 7.0f, 0.35f, 0.75f, ORANGE);
                     SpawnParticles(particles, player.pos, 25, 60.0f, 220.0f, 2.5f, 5.5f, 0.25f, 0.6f, WHITE);
                     TriggerShake(shake, 9.5f, 0.32f);
+                    PlaySfx(audio, settings, audio.sfxExplosion);
                 }
             }
         }
         else if (state == GameState::PAUSED) {
-            if (IsKeyPressed(KEY_M)) {
-                magnetAssist = !magnetAssist;
-            }
-            else if (IsKeyPressed(KEY_ESCAPE)) {
+            if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
@@ -1164,7 +1712,32 @@ int main() {
         DrawSpaceBackground(spaceBg);
 
         if (state == GameState::MENU) {
-            DrawMainMenu(magnetAssist);
+            int menuAction = DrawMainMenuUI(settings);
+            if (menuAction == 1) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
+                sandboxMode = false;
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
+                state = GameState::PLAYING;
+            }
+            else if (menuAction == 2) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
+                sandboxMode = true;
+                ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
+                state = GameState::PLAYING;
+            }
+            else if (menuAction == 3) {
+                PlaySfx(audio, settings, audio.sfxUiClick);
+                settingsReturnState = GameState::MENU;
+                state = GameState::SETTINGS;
+            }
+            else if (menuAction == 4) {
+                shouldExit = true;
+            }
+        }
+        else if (state == GameState::SETTINGS) {
+            if (DrawSettingsScreenUI(settings, audio, settingsTab, rebindingIndex, activeSlider)) {
+                state = settingsReturnState;
+            }
         }
         else {
             DrawUltimateBackdrop(ult);
@@ -1204,48 +1777,79 @@ int main() {
             }
             EndMode2D();
 
-            DrawHUD(player, arena, enemies, score, magnetAssist, sandboxMode, godMode, showDebug);
-            DrawUltimateHUD(ult);
+            DrawHUD(player, arena, enemies, score, settings, sandboxMode, godMode, showDebug);
+            DrawUltimateHUD(ult, settings.keys);
             DrawUltimateWheel(ult);
 
             if (showDebug) {
                 DrawDebugTelemetryPanel(bullets, enemies, particles, godMode);
             }
 
-            DrawSciFiCrosshair(GetMousePosition(), IsUltimateReady(ult));
-
-            if (state == GameState::PAUSED) {
+            if (state == GameState::PLAYING) {
+                DrawSciFiCrosshair(GetMousePosition(), IsUltimateReady(ult));
+            }
+            else if (state == GameState::PAUSED) {
                 DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.58f));
-                int pw = 480;
-                int ph = 205;
+                int pw = 380;
+                int ph = 320;
                 int px = (SCREEN_WIDTH - pw) / 2;
                 int py = (SCREEN_HEIGHT - ph) / 2;
-                DrawTechPanel(px, py, pw, ph, Fade(Color{ 12, 16, 30, 255 }, 0.92f), SKYBLUE);
+                DrawTechPanel(px, py, pw, ph, Fade(Color{ 12, 16, 30, 255 }, 0.94f), SKYBLUE);
 
-                int titleW = MeasureText("SYSTEM PAUSED", 36);
-                DrawText("SYSTEM PAUSED", (SCREEN_WIDTH - titleW) / 2, py + 24, 36, WHITE);
+                int titleW = MeasureText("SYSTEM PAUSED", 30);
+                DrawText("SYSTEM PAUSED", (SCREEN_WIDTH - titleW) / 2, py + 22, 30, WHITE);
 
-                const char* pauseAssist = magnetAssist
-                    ? "[M] Pickup Magnet Assist: ON (Easy)"
-                    : "[M] Pickup Magnet Assist: OFF (Normal)";
-                int paW = MeasureText(pauseAssist, 19);
-                DrawText(pauseAssist, (SCREEN_WIDTH - paW) / 2, py + 86, 19, magnetAssist ? SKYBLUE : ORANGE);
-
-                const char* navText = "[ESC] Resume  |  [R] Restart  |  [B] Menu";
-                int nvW = MeasureText(navText, 19);
-                DrawText(navText, (SCREEN_WIDTH - nvW) / 2, py + 142, 19, YELLOW);
+                float bx = static_cast<float>(px + 45);
+                float bw = static_cast<float>(pw - 90);
+                if (DrawTechButton({ bx, static_cast<float>(py + 76),  bw, 46.0f }, "RESUME [ESC]", 18, SKYBLUE)) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    state = GameState::PLAYING;
+                }
+                if (DrawTechButton({ bx, static_cast<float>(py + 134), bw, 46.0f }, "SETTINGS", 18, GREEN)) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    settingsReturnState = GameState::PAUSED;
+                    state = GameState::SETTINGS;
+                }
+                if (DrawTechButton({ bx, static_cast<float>(py + 192), bw, 46.0f }, "RESTART [R]", 18, YELLOW)) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
+                    state = GameState::PLAYING;
+                }
+                if (DrawTechButton({ bx, static_cast<float>(py + 250), bw, 46.0f }, "MAIN MENU [B]", 18, ORANGE)) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    state = GameState::MENU;
+                }
             }
             else if (state == GameState::GAME_OVER) {
-                DrawEndScreenCard(false, score, arena);
+                int endAct = DrawEndScreenCardUI(false, score, arena);
+                if (endAct == 1) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
+                    state = GameState::PLAYING;
+                }
+                else if (endAct == 2) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    state = GameState::MENU;
+                }
             }
             else if (state == GameState::WIN) {
-                DrawEndScreenCard(true, score, arena);
+                int endAct = DrawEndScreenCardUI(true, score, arena);
+                if (endAct == 1) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    ResetGame(player, ult, bullets, enemies, pickups, particles, shake, arena, score, sandboxMode, godMode);
+                    state = GameState::PLAYING;
+                }
+                else if (endAct == 2) {
+                    PlaySfx(audio, settings, audio.sfxUiClick);
+                    state = GameState::MENU;
+                }
             }
         }
 
         EndDrawing();
     }
 
+    UnloadSynthAudio(audio);
     CloseWindow();
     return 0;
 }

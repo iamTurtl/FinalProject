@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "config.h"
 #include "player.h"
 #include "bullet.h"
 #include "enemy.h"
@@ -14,35 +15,30 @@ enum class UltType {
 };
 
 struct UltimateSystem {
-    UltType selected;
-    float energy;
-    float maxEnergy;
+    UltType selected = UltType::CHRONO_AEGIS;
+    float energy = 0.0f;
+    float maxEnergy = ULT_MAX_ENERGY;
 
-    float swapCooldownTimer;
-    float castCooldownTimer;
+    float swapCooldownTimer = 0.0f;
+    float castCooldownTimer = 0.0f;
 
-    // Shift 鍵四方向輪盤選單狀態
-    bool wheelOpen;
-    Vector2 wheelCenter;
-    int wheelHoverIndex;
+    bool wheelOpen = false;
+    Vector2 wheelCenter{};
+    int wheelHoverIndex = -1;
 
-    // 1. Chrono Aegis（持續時間內能量條漸減）
-    float chronoTimer;
+    float chronoTimer = 0.0f;
 
-    // 2. Nova Pulse（瞬間爆發）
-    bool novaActive;
-    Vector2 novaOrigin;
-    float novaRadius;
-    float novaFlashTimer;
+    bool novaActive = false;
+    Vector2 novaOrigin{};
+    float novaRadius = 0.0f;
+    float novaFlashTimer = 0.0f;
 
-    // 3. Aegis Restore（無敵持續時間內能量條漸減）
-    float restoreTimer;
-    float restoreVisualTimer;
-    Vector2 restoreOrigin;
+    float restoreTimer = 0.0f;
+    float restoreVisualTimer = 0.0f;
+    Vector2 restoreOrigin{};
 
-    // 4. Hyper Laser（雷射持續時間內能量條漸減）
-    float laserTimer;
-    float laserTickTimer;
+    float laserTimer = 0.0f;
+    float laserTickTimer = 0.0f;
 };
 
 void InitUltimate(UltimateSystem& ult);
@@ -56,12 +52,13 @@ bool IsUltimateChannelingLaser(const UltimateSystem& ult);
 bool IsUltimateWheelOpen(const UltimateSystem& ult);
 Color GetSelectedUltimateColor(const UltimateSystem& ult);
 
-void UpdateUltimateWheelInput(UltimateSystem& ult);
+void UpdateUltimateWheelInput(UltimateSystem& ult, const KeyBindings& keys);
 void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
-    int& score, float activeDt, float cdDt, bool allowCast = true);
+    const KeyBindings& keys, int& score, float activeDt, float cdDt,
+    bool allowCast = true);
 
 void DrawUltimateBackdrop(const UltimateSystem& ult);
 void DrawUltimateEffects(const UltimateSystem& ult, const Player& player);
-void DrawUltimateHUD(const UltimateSystem& ult);
+void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys);
 void DrawUltimateWheel(const UltimateSystem& ult);
