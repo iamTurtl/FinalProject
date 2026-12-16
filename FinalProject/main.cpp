@@ -587,9 +587,17 @@ static int* GetKeyBindingSlot(KeyBindings& keys, int index) {
     case 10: return &keys.ult2;
     case 11: return &keys.ult3;
     case 12: return &keys.ult4;
-    case 13: return &keys.pause;
-    case 14: return &keys.mute;
-    case 15: return &keys.debug;
+    case 13: return &keys.mute;
+    case 14: return &keys.debug;
+    case 15: return &keys.demoSpawnChaser;
+    case 16: return &keys.demoGodMode;
+    case 17: return &keys.demoSpawnSniper;
+    case 18: return &keys.demoSpawnGuard;
+    case 19: return &keys.demoBossPhase2;
+    case 20: return &keys.demoFullHealOrGuard;
+    case 21: return &keys.demoSpawnPickups;
+    case 22: return &keys.demoFullUlt;
+    case 23: return &keys.demoClearArena;
     default: return nullptr;
     }
 }
@@ -609,15 +617,22 @@ static const char* GetKeyBindingLabel(int index) {
     case 10: return "Ult 2: Nova Pulse";
     case 11: return "Ult 3: Aegis Restore";
     case 12: return "Ult 4: Hyper Laser";
-    case 13: return "Pause / Resume";
-    case 14: return "Quick Mute Audio";
-    case 15: return "Telemetry & Hitboxes";
+    case 13: return "Quick Mute Audio";
+    case 14: return "Telemetry & Hitboxes";
+    case 15: return "Sandbox: Spawn Chaser";
+    case 16: return "Toggle God Mode";
+    case 17: return "Sandbox: Spawn Sniper";
+    case 18: return "Sandbox: Spawn Guard";
+    case 19: return "Spawn Boss / Phase 2";
+    case 20: return "Full Heal (SB) / Guard";
+    case 21: return "Spawn All 4 Pickups";
+    case 22: return "Instant Full Ult Energy";
+    case 23: return "Sandbox: Clear Arena";
     default: return "Action";
     }
 }
 
 static int CaptureAnyPressedInputForRebind() {
-    // 1. 優先偵測滑鼠按鍵（左／右／中／側鍵）
     const int mouseButtons[5] = {
         MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE,
         MOUSE_BUTTON_SIDE, MOUSE_BUTTON_EXTRA
@@ -628,7 +643,6 @@ static int CaptureAnyPressedInputForRebind() {
         }
     }
 
-    // 2. 偵測一般鍵盤按鍵
     int k = GetKeyPressed();
     if (k == 0) {
         const int extraKeys[] = {
@@ -649,6 +663,8 @@ static int CaptureAnyPressedInputForRebind() {
             }
         }
     }
+    // ESC 固定保留給暫停／返回／取消綁定
+    if (k == KEY_ESCAPE) return 0;
     return k;
 }
 
@@ -762,7 +778,7 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     if (sandboxMode) {
         RefillUltimateForTest(ult);
         arena.bannerTimer = 2.6f;
-        arena.bannerText = "DEMO SANDBOX - USE F1~F9 TO SHOWCASE";
+        arena.bannerText = "DEMO SANDBOX - USE SHOWCASE KEYS";
         arena.bannerColor = GOLD;
     }
     else {
@@ -895,6 +911,8 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     const std::vector<Enemy>& enemies, int score,
     const GameSettings& settings, bool sandboxMode,
     bool godMode, bool showDebug) {
+    const KeyBindings& k = settings.keys;
+
     DrawRectangle(20, 20, 220, 20, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
     DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
@@ -916,7 +934,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawRectangle(20, 72, static_cast<int>(220 * dashReady), 14, (dashReady >= 1.0f) ? YELLOW : ORANGE);
     DrawRectangleLines(20, 72, 220, 14, WHITE);
     DrawText((dashReady >= 1.0f)
-        ? TextFormat("DASH READY [%s]", GetInputDisplayName(settings.keys.dash))
+        ? TextFormat("DASH READY [%s]", GetInputDisplayName(k.dash))
         : "DASH RECHARGING...",
         28, 73, 12, BLACK);
 
@@ -945,14 +963,15 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
             SCREEN_WIDTH - 235, 50, 15, settings.magnetAssist ? SKYBLUE : LIGHTGRAY);
     }
-    DrawText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(settings.keys.mute),
+    DrawText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(k.mute),
         settings.muted ? "MUTED" : "ON"),
         SCREEN_WIDTH - 235, 70, 13, settings.muted ? GRAY : GREEN);
 
     if (godMode) {
         DrawRectangle(SCREEN_WIDTH - 235, 90, 215, 24, Fade(GOLD, 0.22f));
         DrawRectangleLines(SCREEN_WIDTH - 235, 90, 215, 24, GOLD);
-        DrawText("GOD MODE [F2]: ON", SCREEN_WIDTH - 222, 95, 15, GOLD);
+        DrawText(TextFormat("GOD MODE [%s]: ON", GetInputDisplayName(k.demoGodMode)),
+            SCREEN_WIDTH - 222, 95, 15, GOLD);
     }
 
     const Enemy* boss = FindActiveBoss(enemies);
@@ -983,23 +1002,37 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 224;
-        DrawTechPanel(panelX, panelY, 286, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
+        DrawTechPanel(panelX, panelY, 304, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
         DrawText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
-        DrawText("[F1] Spawn Chaser", panelX + 10, panelY + 30, 13, LIGHTGRAY);
-        DrawText("[F2] Toggle God Mode (Invincible)", panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
-        DrawText("[F3] Spawn Sniper", panelX + 10, panelY + 66, 13, LIGHTGRAY);
-        DrawText("[F4] Spawn Shielded Guard", panelX + 10, panelY + 84, 13, LIGHTGRAY);
-        DrawText("[F5] Spawn Boss / Boss Phase 2", panelX + 10, panelY + 102, 13, LIGHTGRAY);
-        DrawText("[F6] Full HP & 1-Layer Shield", panelX + 10, panelY + 120, 13, SKYBLUE);
-        DrawText("[F7] Spawn All 4 Pickups", panelX + 10, panelY + 138, 13, LIGHTGRAY);
-        DrawText("[F8] Instant Full Ult Energy", panelX + 10, panelY + 156, 13, GOLD);
-        DrawText("[F9] Clear All Enemies & Bullets", panelX + 10, panelY + 174, 13, RED);
-        DrawText(TextFormat("[%s] Toggle Telemetry & Hitboxes", GetInputDisplayName(settings.keys.debug)),
+        DrawText(TextFormat("[%s] Spawn Chaser", GetInputDisplayName(k.demoSpawnChaser)),
+            panelX + 10, panelY + 30, 13, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Toggle God Mode (Invincible)", GetInputDisplayName(k.demoGodMode)),
+            panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
+        DrawText(TextFormat("[%s] Spawn Sniper", GetInputDisplayName(k.demoSpawnSniper)),
+            panelX + 10, panelY + 66, 13, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Spawn Shielded Guard", GetInputDisplayName(k.demoSpawnGuard)),
+            panelX + 10, panelY + 84, 13, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Spawn Boss / Boss Phase 2", GetInputDisplayName(k.demoBossPhase2)),
+            panelX + 10, panelY + 102, 13, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Full HP & 1-Layer Shield", GetInputDisplayName(k.demoFullHealOrGuard)),
+            panelX + 10, panelY + 120, 13, SKYBLUE);
+        DrawText(TextFormat("[%s] Spawn All 4 Pickups", GetInputDisplayName(k.demoSpawnPickups)),
+            panelX + 10, panelY + 138, 13, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Instant Full Ult Energy", GetInputDisplayName(k.demoFullUlt)),
+            panelX + 10, panelY + 156, 13, GOLD);
+        DrawText(TextFormat("[%s] Clear All Enemies & Bullets", GetInputDisplayName(k.demoClearArena)),
+            panelX + 10, panelY + 174, 13, RED);
+        DrawText(TextFormat("[%s] Toggle Telemetry & Hitboxes", GetInputDisplayName(k.debug)),
             panelX + 10, panelY + 190, 13, showDebug ? GREEN : LIGHTGRAY);
     }
     else {
-        const char* hint = TextFormat("[F2] God  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Ult  [%s] Debug",
-            GetInputDisplayName(settings.keys.debug));
+        const char* hint = TextFormat("[%s] God  [%s] Phase2  [%s] Guard  [%s] Pickups  [%s] Ult  [%s] Debug",
+            GetInputDisplayName(k.demoGodMode),
+            GetInputDisplayName(k.demoBossPhase2),
+            GetInputDisplayName(k.demoFullHealOrGuard),
+            GetInputDisplayName(k.demoSpawnPickups),
+            GetInputDisplayName(k.demoFullUlt),
+            GetInputDisplayName(k.debug));
         int hw = MeasureText(hint, 14);
         DrawText(hint, SCREEN_WIDTH - hw - 18, SCREEN_HEIGHT - 22, 14, GRAY);
     }
@@ -1058,7 +1091,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
     DrawText("SETTINGS", px + 28, py + 22, 32, Color{ 115, 225, 255, 255 });
 
-    // 上方 3 個分頁按鈕
     const char* tabLabels[3] = { "AUDIO & GAME", "KEYBINDINGS", "HOW TO PLAY" };
     const Color tabColors[3] = { SKYBLUE, GOLD, GREEN };
     for (int i = 0; i < 3; ++i) {
@@ -1131,7 +1163,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
     }
-    // === 分頁 1：可滾輪捲動的全按鍵自訂清單 ===
+    // === 分頁 1：可滾輪捲動的全按鍵自訂清單（含 F1~F9，ESC 固定） ===
     else if (activeTab == 1) {
         struct KeySection {
             const char* title;
@@ -1139,13 +1171,13 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             int startIdx;
             int endIdx;
         };
-        const KeySection sections[3] = {
+        const KeySection sections[4] = {
             { "MOVEMENT & COMBAT  (Aim is fixed to Mouse)", SKYBLUE, 0,  6 },
             { "ULTIMATE SKILLS",                            GOLD,    6,  13 },
-            { "SYSTEM & SHORTCUTS",                         GREEN,   13, 16 }
+            { "SYSTEM  (Pause / Back is fixed to ESC)",     GREEN,   13, 15 },
+            { "DEMO & SANDBOX KEYS",                        ORANGE,  15, 24 }
         };
 
-        // 頂部狀態提示列
         if (rebindingIndex != -1) {
             DrawRectangle(px + 34, py + 82, pw - 68, 30, Fade(GOLD, 0.20f));
             DrawRectangleLines(px + 34, py + 82, pw - 68, 30, GOLD);
@@ -1159,7 +1191,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
                 px + 36, py + 88, 16, LIGHTGRAY);
         }
 
-        // 捲動可視區域（Viewport）
         Rectangle viewRect = {
             static_cast<float>(px + 34),
             static_cast<float>(py + 122),
@@ -1168,35 +1199,31 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         };
         const float headerH = 38.0f;
         const float rowH = 52.0f;
-        const float contentHeight = 3.0f * headerH + KEYBIND_COUNT * rowH + 22.0f;
+        const float contentHeight = 4.0f * headerH + KEYBIND_COUNT * rowH + 22.0f;
         float maxScroll = contentHeight - viewRect.height;
         if (maxScroll < 0.0f) maxScroll = 0.0f;
 
-        // 滑鼠滾輪控制捲動（非監聽狀態時生效）
         Vector2 m = GetMousePosition();
         if (rebindingIndex == -1 && CheckCollisionPointRec(m, { static_cast<float>(px), static_cast<float>(py),
                                                                 static_cast<float>(pw), static_cast<float>(ph) })) {
             float wheel = GetMouseWheelMove();
             if (wheel != 0.0f) {
-                keybindScroll -= wheel * 46.0f;
+                keybindScroll -= wheel * 48.0f;
             }
         }
         if (keybindScroll < 0.0f) keybindScroll = 0.0f;
         if (keybindScroll > maxScroll) keybindScroll = maxScroll;
 
-        // 捲動框底板與邊線
         DrawRectangleRec(viewRect, Fade(Color{ 6, 10, 22, 255 }, 0.72f));
         DrawRectangleLinesEx(viewRect, 1.2f, Fade(SKYBLUE, 0.35f));
 
         bool mouseInsideView = CheckCollisionPointRec(m, viewRect);
 
-        // 裁切區內繪製所有按鍵項目
         BeginScissorMode(static_cast<int>(viewRect.x), static_cast<int>(viewRect.y),
             static_cast<int>(viewRect.width), static_cast<int>(viewRect.height));
 
         float curY = viewRect.y + 10.0f - keybindScroll;
-        for (int s = 0; s < 3; ++s) {
-            // 類別標題
+        for (int s = 0; s < 4; ++s) {
             if (curY + headerH >= viewRect.y && curY <= viewRect.y + viewRect.height) {
                 DrawText(sections[s].title, static_cast<int>(viewRect.x + 18), static_cast<int>(curY + 8),
                     16, sections[s].color);
@@ -1206,7 +1233,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             }
             curY += headerH;
 
-            // 各功能按鍵列
             for (int i = sections[s].startIdx; i < sections[s].endIdx; ++i) {
                 if (curY + rowH >= viewRect.y && curY <= viewRect.y + viewRect.height) {
                     Rectangle rowBg = { viewRect.x + 14.0f, curY + 2.0f, viewRect.width - 28.0f, 44.0f };
@@ -1235,11 +1261,9 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
         EndScissorMode();
 
-        // 右側可拖曳捲軸
         Rectangle sbTrack = { viewRect.x + viewRect.width + 12.0f, viewRect.y, 14.0f, viewRect.height };
         DrawVerticalScrollbar(10, activeSlider, sbTrack, contentHeight, keybindScroll, GOLD, uiEnabled);
 
-        // 底部按鈕與固定鍵備註
         if (DrawTechButton({ static_cast<float>(px + 34), static_cast<float>(py + ph - 66), 235.0f, 44.0f },
             "RESET DEFAULT KEYS", 15, ORANGE, false, uiEnabled)) {
             settings.keys = KeyBindings{};
@@ -1247,7 +1271,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
 
-        DrawText("Demo Sandbox Spawners remain on F1-F9", px + 292, py + ph - 51, 14, GRAY);
+        DrawText("Fixed Controls: Mouse = Aim  |  ESC = Pause / Back", px + 292, py + ph - 51, 14, GRAY);
     }
     // === 分頁 2：遊戲操作與機制說明（動態顯示自訂鍵位） ===
     else {
@@ -1301,15 +1325,14 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
         DrawLine(rx + 18, cy + 282, rx + 378, cy + 282, Fade(WHITE, 0.16f));
         DrawText("SYSTEM & SHOWCASE KEYS", rx + 18, cy + 296, 16, WHITE);
-        DrawText(TextFormat("[%s] Pause Menu  |  [%s] Quick Mute",
-            GetInputDisplayName(k.pause), GetInputDisplayName(k.mute)),
+        DrawText(TextFormat("[ESC] Pause Menu  |  [%s] Quick Mute", GetInputDisplayName(k.mute)),
             rx + 18, cy + 324, 14, LIGHTGRAY);
-        DrawText(TextFormat("[F2] God Mode   |  [%s] FPS & Hitboxes", GetInputDisplayName(k.debug)),
+        DrawText(TextFormat("[%s] God Mode   |  [%s] FPS & Hitboxes",
+            GetInputDisplayName(k.demoGodMode), GetInputDisplayName(k.debug)),
             rx + 18, cy + 348, 14, LIGHTGRAY);
-        DrawText("[F1-F9] Demo Sandbox Spawners & Reset", rx + 18, cy + 372, 14, GOLD);
+        DrawText("Demo Sandbox Keys can be rebound in KEYBINDINGS", rx + 18, cy + 372, 13, GOLD);
     }
 
-    // 底部返回按鈕
     if (DrawTechButton({ static_cast<float>(px + pw - 210), static_cast<float>(py + ph - 66), 178.0f, 44.0f },
         "BACK [ESC]", 17, SKYBLUE, false, uiEnabled)) {
         PlaySfx(audio, settings, audio.sfxUiClick);
@@ -1396,7 +1419,7 @@ int main() {
             PlaySound(audio.bgm);
         }
 
-        // 快速靜音（若綁在滑鼠鍵，只在戰鬥中觸發，避免影響選單點擊）
+        // 快速靜音（預設 M；若綁在滑鼠鍵，僅在戰鬥中觸發避免誤觸選單）
         bool muteIsMouse = (settings.keys.mute >= INPUT_MOUSE_BASE);
         if (rebindingIndex == -1 && state != GameState::SETTINGS &&
             (state == GameState::PLAYING || !muteIsMouse) &&
@@ -1434,7 +1457,6 @@ int main() {
                     if (newInput != 0) {
                         int* targetSlot = GetKeyBindingSlot(settings.keys, rebindingIndex);
                         int oldInput = *targetSlot;
-                        // 若與其他動作重複，自動互換
                         for (int i = 0; i < KEYBIND_COUNT; ++i) {
                             if (i == rebindingIndex) continue;
                             int* other = GetKeyBindingSlot(settings.keys, i);
@@ -1460,7 +1482,7 @@ int main() {
                 showDebug = !showDebug;
             }
 
-            if (IsInputPressed(settings.keys.pause)) {
+            if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PAUSED;
             }
             else if (arena.bossDying) {
@@ -1528,28 +1550,29 @@ int main() {
             else {
                 arena.elapsedTime += dt;
 
-                if (IsKeyPressed(KEY_F2)) {
+                // 自訂展示／測試快捷鍵（預設 F1~F9）
+                if (IsInputPressed(settings.keys.demoGodMode)) {
                     godMode = !godMode;
                 }
-                if (IsKeyPressed(KEY_F7)) {
+                if (IsInputPressed(settings.keys.demoSpawnPickups)) {
                     SpawnAllPickupsForTest(pickups, player.pos);
                 }
-                if (IsKeyPressed(KEY_F8)) {
+                if (IsInputPressed(settings.keys.demoFullUlt)) {
                     RefillUltimateForTest(ult);
                     player.ultInvulnTimer = 0.0f;
                 }
 
                 if (sandboxMode) {
-                    if (IsKeyPressed(KEY_F1)) {
+                    if (IsInputPressed(settings.keys.demoSpawnChaser)) {
                         SpawnEnemyAtEdge(enemies, EnemyType::CHASER);
                     }
-                    if (IsKeyPressed(KEY_F3)) {
+                    if (IsInputPressed(settings.keys.demoSpawnSniper)) {
                         SpawnEnemyAtEdge(enemies, EnemyType::SNIPER);
                     }
-                    if (IsKeyPressed(KEY_F4) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
+                    if (IsInputPressed(settings.keys.demoSpawnGuard) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
                         SpawnBossGuard(enemies);
                     }
-                    if (IsKeyPressed(KEY_F5)) {
+                    if (IsInputPressed(settings.keys.demoBossPhase2)) {
                         Enemy* boss = FindActiveBoss(enemies);
                         if (boss == nullptr) {
                             SpawnBoss(enemies);
@@ -1559,11 +1582,11 @@ int main() {
                             boss->hp = boss->maxHp / 2;
                         }
                     }
-                    if (IsKeyPressed(KEY_F6)) {
+                    if (IsInputPressed(settings.keys.demoFullHealOrGuard)) {
                         player.hp = player.maxHp;
                         player.shieldLayers = player.maxShieldLayers;
                     }
-                    if (IsKeyPressed(KEY_F9)) {
+                    if (IsInputPressed(settings.keys.demoClearArena)) {
                         enemies.clear();
                         bullets.clear();
                         particles.clear();
@@ -1572,13 +1595,13 @@ int main() {
                     }
                 }
                 else {
-                    if (IsKeyPressed(KEY_F5)) {
+                    if (IsInputPressed(settings.keys.demoBossPhase2)) {
                         Enemy* boss = FindActiveBoss(enemies);
                         if (boss != nullptr && boss->hp > boss->maxHp / 2) {
                             boss->hp = boss->maxHp / 2;
                         }
                     }
-                    if (IsKeyPressed(KEY_F6) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
+                    if (IsInputPressed(settings.keys.demoFullHealOrGuard) && CountActiveGuards(enemies) < GUARD_MAX_ACTIVE) {
                         SpawnBossGuard(enemies);
                     }
                 }
@@ -1841,8 +1864,7 @@ int main() {
             }
         }
         else if (state == GameState::PAUSED) {
-            bool pauseKeyResume = (settings.keys.pause < INPUT_MOUSE_BASE) && IsInputPressed(settings.keys.pause);
-            if (IsKeyPressed(KEY_ESCAPE) || pauseKeyResume) {
+            if (IsKeyPressed(KEY_ESCAPE)) {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
@@ -1970,8 +1992,7 @@ int main() {
 
                 float bx = static_cast<float>(px + 45);
                 float bw = static_cast<float>(pw - 90);
-                if (DrawTechButton({ bx, static_cast<float>(py + 76),  bw, 46.0f },
-                    TextFormat("RESUME [%s]", GetInputDisplayName(settings.keys.pause)), 18, SKYBLUE)) {
+                if (DrawTechButton({ bx, static_cast<float>(py + 76),  bw, 46.0f }, "RESUME [ESC]", 18, SKYBLUE)) {
                     PlaySfx(audio, settings, audio.sfxUiClick);
                     state = GameState::PLAYING;
                 }

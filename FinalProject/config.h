@@ -22,11 +22,11 @@ constexpr int INPUT_MOUSE_MIDDLE = INPUT_MOUSE_BASE + MOUSE_BUTTON_MIDDLE;
 constexpr int INPUT_MOUSE_SIDE = INPUT_MOUSE_BASE + MOUSE_BUTTON_SIDE;
 constexpr int INPUT_MOUSE_EXTRA = INPUT_MOUSE_BASE + MOUSE_BUTTON_EXTRA;
 
-constexpr int KEYBIND_COUNT = 16;
+constexpr int KEYBIND_COUNT = 24;
 
-// 全按鍵自訂配置（除滑鼠瞄準 Aim 外皆可自訂）
+// 全按鍵自訂配置（Aim 固定滑鼠、暫停／返回固定 ESC，其餘皆可自訂）
 struct KeyBindings {
-    // 移動與戰鬥
+    // 移動與戰鬥 (0~5)
     int moveUp = KEY_W;
     int moveDown = KEY_S;
     int moveLeft = KEY_A;
@@ -34,7 +34,7 @@ struct KeyBindings {
     int shoot = INPUT_MOUSE_LEFT;
     int dash = KEY_SPACE;
 
-    // 大招系統
+    // 大招系統 (6~12)
     int ultWheel = KEY_LEFT_SHIFT;
     int ultCastPrimary = INPUT_MOUSE_RIGHT;
     int ultCastAlt = KEY_E;
@@ -43,10 +43,20 @@ struct KeyBindings {
     int ult3 = KEY_THREE;
     int ult4 = KEY_FOUR;
 
-    // 系統快捷鍵
-    int pause = KEY_ESCAPE;
-    int mute = KEY_V;
+    // 系統快捷鍵 (13~14)
+    int mute = KEY_M;
     int debug = KEY_F10;
+
+    // Demo / Sandbox 展示快捷鍵 (15~23)
+    int demoSpawnChaser = KEY_F1;
+    int demoGodMode = KEY_F2;
+    int demoSpawnSniper = KEY_F3;
+    int demoSpawnGuard = KEY_F4;
+    int demoBossPhase2 = KEY_F5;
+    int demoFullHealOrGuard = KEY_F6;
+    int demoSpawnPickups = KEY_F7;
+    int demoFullUlt = KEY_F8;
+    int demoClearArena = KEY_F9;
 };
 
 // 遊戲全域設定（音量、輔助與按鍵）
