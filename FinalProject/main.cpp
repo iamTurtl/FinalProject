@@ -81,7 +81,6 @@ static Sound BuildToneSound(float durationSec, float startFreq, float endFreq,
     return snd;
 }
 
-// 合成 8 秒無縫循環深空環境配樂（所有頻率在 8 秒內皆為整數週期，循環零爆音）
 static Sound BuildAmbientSpaceBGM() {
     const int sampleRate = 44100;
     const int durationSec = 8;
@@ -92,18 +91,15 @@ static Sound BuildAmbientSpaceBGM() {
         double t = static_cast<double>(i) / static_cast<double>(sampleRate);
         double twoPi = 2.0 * static_cast<double>(PI);
 
-        // 深空低音鋪底（A2 + E3）
         double padLow = 0.34 * std::sin(twoPi * 110.0 * t)
             + 0.20 * std::sin(twoPi * 165.0 * t);
 
-        // 緩慢呼吸的高音合成墊（A3 + C4 + E4）
         double lfo1 = 0.55 + 0.45 * std::sin(twoPi * 0.25 * t);
         double lfo2 = 0.50 + 0.50 * std::sin(twoPi * 0.50 * t + 1.1);
         double padMid = lfo1 * (0.18 * std::sin(twoPi * 220.0 * t)
             + 0.12 * std::sin(twoPi * 261.25 * t))
             + lfo2 * (0.10 * std::sin(twoPi * 330.0 * t));
 
-        // 輕柔脈衝節拍（每 0.5 秒一次低頻律動）
         double pulseEnv = 0.5 + 0.5 * std::sin(twoPi * 2.0 * t - 1.5707963);
         pulseEnv = pulseEnv * pulseEnv;
         double bassPulse = 0.16 * pulseEnv * std::sin(twoPi * 55.0 * t);
@@ -441,7 +437,7 @@ static void DrawSpaceBackground(const SpaceBackground& bg) {
 }
 
 // ============================================================
-// 4. 科技感 UI 元件（面板、按鈕、滑桿、除錯覆蓋層）
+// 4. 科技感 UI 元件（面板、按鈕、滑桿、捲軸、輸入綁定工具）
 // ============================================================
 static void DrawTechPanel(int x, int y, int w, int h, Color fill, Color border) {
     DrawRectangle(x, y, w, h, fill);
@@ -463,9 +459,9 @@ static void DrawTechPanel(int x, int y, int w, int h, Color fill, Color border) 
 }
 
 static bool DrawTechButton(Rectangle rect, const char* label, int fontSize,
-    Color accent, bool highlighted = false) {
+    Color accent, bool highlighted = false, bool canInteract = true) {
     Vector2 m = GetMousePosition();
-    bool hovered = CheckCollisionPointRec(m, rect);
+    bool hovered = canInteract && CheckCollisionPointRec(m, rect);
     bool clicked = hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
     Color fill = highlighted
@@ -476,7 +472,6 @@ static bool DrawTechButton(Rectangle rect, const char* label, int fontSize,
     DrawRectangleRec(rect, fill);
     DrawRectangleLinesEx(rect, (hovered || highlighted) ? 2.4f : 1.5f, border);
 
-    // 左側亮條
     DrawRectangle(static_cast<int>(rect.x), static_cast<int>(rect.y),
         4, static_cast<int>(rect.height), (hovered || highlighted) ? accent : Fade(accent, 0.6f));
 
@@ -522,7 +517,6 @@ static bool DrawVolumeSlider(int sliderId, int& activeSlider, const char* label,
         static_cast<int>(width * value), 16, fillCol);
     DrawRectangleLinesEx(track, 1.5f, Fade(WHITE, 0.7f));
 
-    // 拉桿圓鈕
     float knobX = x + width * value;
     float knobY = y + 8.0f;
     DrawCircleV({ knobX, knobY }, (activeSlider == sliderId) ? 11.0f : 9.0f, WHITE);
@@ -532,24 +526,109 @@ static bool DrawVolumeSlider(int sliderId, int& activeSlider, const char* label,
     return changed;
 }
 
+static void DrawVerticalScrollbar(int scrollbarId, int& activeSlider, Rectangle track,
+    float contentHeight, float& scrollY, Color accent, bool canInteract) {
+    float maxScroll = contentHeight - track.height;
+    if (maxScroll <= 0.0f) {
+        scrollY = 0.0f;
+        return;
+    }
+
+    float thumbH = track.height * (track.height / contentHeight);
+    if (thumbH < 36.0f) thumbH = 36.0f;
+    if (thumbH > track.height) thumbH = track.height;
+
+    Vector2 m = GetMousePosition();
+    Rectangle hitRect = { track.x - 6.0f, track.y, track.width + 12.0f, track.height };
+
+    if (canInteract && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(m, hitRect)) {
+        activeSlider = scrollbarId;
+    }
+    if (activeSlider == scrollbarId) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            float movable = track.height - thumbH;
+            if (movable > 0.0f) {
+                float ratio = (m.y - track.y - thumbH * 0.5f) / movable;
+                if (ratio < 0.0f) ratio = 0.0f;
+                if (ratio > 1.0f) ratio = 1.0f;
+                scrollY = ratio * maxScroll;
+            }
+        }
+        else {
+            activeSlider = -1;
+        }
+    }
+
+    if (scrollY < 0.0f) scrollY = 0.0f;
+    if (scrollY > maxScroll) scrollY = maxScroll;
+
+    float thumbY = track.y + (scrollY / maxScroll) * (track.height - thumbH);
+    bool dragging = (activeSlider == scrollbarId);
+    bool hovered = canInteract && CheckCollisionPointRec(m, hitRect);
+
+    DrawRectangleRec(track, Color{ 20, 28, 46, 255 });
+    DrawRectangleLinesEx(track, 1.0f, Fade(accent, 0.35f));
+    DrawRectangleRounded({ track.x + 2.0f, thumbY + 1.0f, track.width - 4.0f, thumbH - 2.0f },
+        0.5f, 6, (dragging || hovered) ? WHITE : accent);
+}
+
 static int* GetKeyBindingSlot(KeyBindings& keys, int index) {
     switch (index) {
     case 0:  return &keys.moveUp;
     case 1:  return &keys.moveDown;
     case 2:  return &keys.moveLeft;
     case 3:  return &keys.moveRight;
-    case 4:  return &keys.dash;
-    case 5:  return &keys.ultWheel;
-    case 6:  return &keys.ultCast;
-    case 7:  return &keys.ult1;
-    case 8:  return &keys.ult2;
-    case 9:  return &keys.ult3;
-    case 10: return &keys.ult4;
+    case 4:  return &keys.shoot;
+    case 5:  return &keys.dash;
+    case 6:  return &keys.ultWheel;
+    case 7:  return &keys.ultCastPrimary;
+    case 8:  return &keys.ultCastAlt;
+    case 9:  return &keys.ult1;
+    case 10: return &keys.ult2;
+    case 11: return &keys.ult3;
+    case 12: return &keys.ult4;
+    case 13: return &keys.pause;
+    case 14: return &keys.mute;
+    case 15: return &keys.debug;
     default: return nullptr;
     }
 }
 
-static int CaptureAnyPressedKeyForRebind() {
+static const char* GetKeyBindingLabel(int index) {
+    switch (index) {
+    case 0:  return "Move Up";
+    case 1:  return "Move Down";
+    case 2:  return "Move Left";
+    case 3:  return "Move Right";
+    case 4:  return "Fire / Shoot";
+    case 5:  return "Phantom Dash";
+    case 6:  return "Tactical Wheel (Hold)";
+    case 7:  return "Cast Ultimate (Primary)";
+    case 8:  return "Cast Ultimate (Alt)";
+    case 9:  return "Ult 1: Chrono Aegis";
+    case 10: return "Ult 2: Nova Pulse";
+    case 11: return "Ult 3: Aegis Restore";
+    case 12: return "Ult 4: Hyper Laser";
+    case 13: return "Pause / Resume";
+    case 14: return "Quick Mute Audio";
+    case 15: return "Telemetry & Hitboxes";
+    default: return "Action";
+    }
+}
+
+static int CaptureAnyPressedInputForRebind() {
+    // 1. 優先偵測滑鼠按鍵（左／右／中／側鍵）
+    const int mouseButtons[5] = {
+        MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE,
+        MOUSE_BUTTON_SIDE, MOUSE_BUTTON_EXTRA
+    };
+    for (int btn : mouseButtons) {
+        if (IsMouseButtonPressed(btn)) {
+            return INPUT_MOUSE_BASE + btn;
+        }
+    }
+
+    // 2. 偵測一般鍵盤按鍵
     int k = GetKeyPressed();
     if (k == 0) {
         const int extraKeys[] = {
@@ -557,7 +636,11 @@ static int CaptureAnyPressedKeyForRebind() {
             KEY_LEFT_CONTROL, KEY_RIGHT_CONTROL,
             KEY_LEFT_ALT, KEY_RIGHT_ALT,
             KEY_TAB, KEY_SPACE, KEY_ENTER, KEY_BACKSPACE,
-            KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
+            KEY_CAPS_LOCK, KEY_INSERT, KEY_DELETE, KEY_HOME, KEY_END,
+            KEY_PAGE_UP, KEY_PAGE_DOWN,
+            KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT,
+            KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6,
+            KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11, KEY_F12
         };
         for (int candidate : extraKeys) {
             if (IsKeyPressed(candidate)) {
@@ -566,8 +649,6 @@ static int CaptureAnyPressedKeyForRebind() {
             }
         }
     }
-    // 保留 F1~F12 給展示／除錯快捷鍵，避免被覆蓋
-    if (k >= KEY_F1 && k <= KEY_F12) return 0;
     return k;
 }
 
@@ -610,11 +691,11 @@ static void DrawDebugHitboxes(const Player& player, bool hidePlayer,
 static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
     const std::vector<Enemy>& enemies,
     const std::vector<Particle>& particles,
-    bool godMode) {
+    const KeyBindings& keys, bool godMode) {
     int px = SCREEN_WIDTH - 235;
     int py = godMode ? 124 : 96;
     DrawTechPanel(px, py, 215, 114, Fade(Color{ 10, 15, 28, 255 }, 0.84f), GREEN);
-    DrawText("TELEMETRY [F10]", px + 10, py + 8, 13, GREEN);
+    DrawText(TextFormat("TELEMETRY [%s]", GetInputDisplayName(keys.debug)), px + 10, py + 8, 13, GREEN);
     DrawText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
         px + 10, py + 30, 13, WHITE);
     DrawText(TextFormat("Bullets:   %d", static_cast<int>(bullets.size())), px + 10, py + 50, 13, SKYBLUE);
@@ -681,7 +762,7 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     if (sandboxMode) {
         RefillUltimateForTest(ult);
         arena.bannerTimer = 2.6f;
-        arena.bannerText = "DEMO SANDBOX - USE F1~F10 TO SHOWCASE";
+        arena.bannerText = "DEMO SANDBOX - USE F1~F9 TO SHOWCASE";
         arena.bannerColor = GOLD;
     }
     else {
@@ -835,7 +916,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawRectangle(20, 72, static_cast<int>(220 * dashReady), 14, (dashReady >= 1.0f) ? YELLOW : ORANGE);
     DrawRectangleLines(20, 72, 220, 14, WHITE);
     DrawText((dashReady >= 1.0f)
-        ? TextFormat("DASH READY [%s]", GetKeyDisplayName(settings.keys.dash))
+        ? TextFormat("DASH READY [%s]", GetInputDisplayName(settings.keys.dash))
         : "DASH RECHARGING...",
         28, 73, 12, BLACK);
 
@@ -864,7 +945,8 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
             SCREEN_WIDTH - 235, 50, 15, settings.magnetAssist ? SKYBLUE : LIGHTGRAY);
     }
-    DrawText(settings.muted ? "[V] AUDIO: MUTED" : "[V] AUDIO: ON",
+    DrawText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(settings.keys.mute),
+        settings.muted ? "MUTED" : "ON"),
         SCREEN_WIDTH - 235, 70, 13, settings.muted ? GRAY : GREEN);
 
     if (godMode) {
@@ -901,7 +983,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 224;
-        DrawTechPanel(panelX, panelY, 282, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
+        DrawTechPanel(panelX, panelY, 286, 208, Fade(Color{ 10, 14, 26, 255 }, 0.80f), GOLD);
         DrawText("SANDBOX SHOWCASE KEYS", panelX + 10, panelY + 8, 14, GOLD);
         DrawText("[F1] Spawn Chaser", panelX + 10, panelY + 30, 13, LIGHTGRAY);
         DrawText("[F2] Toggle God Mode (Invincible)", panelX + 10, panelY + 48, 13, godMode ? GOLD : YELLOW);
@@ -912,20 +994,21 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
         DrawText("[F7] Spawn All 4 Pickups", panelX + 10, panelY + 138, 13, LIGHTGRAY);
         DrawText("[F8] Instant Full Ult Energy", panelX + 10, panelY + 156, 13, GOLD);
         DrawText("[F9] Clear All Enemies & Bullets", panelX + 10, panelY + 174, 13, RED);
-        DrawText("[F10] Toggle Telemetry & Hitboxes", panelX + 10, panelY + 190, 13, showDebug ? GREEN : LIGHTGRAY);
+        DrawText(TextFormat("[%s] Toggle Telemetry & Hitboxes", GetInputDisplayName(settings.keys.debug)),
+            panelX + 10, panelY + 190, 13, showDebug ? GREEN : LIGHTGRAY);
     }
     else {
-        DrawText("[F2] God  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Ult  [F10] Debug",
-            SCREEN_WIDTH - 575, SCREEN_HEIGHT - 22, 14, GRAY);
+        const char* hint = TextFormat("[F2] God  [F5] Phase2  [F6] Guard  [F7] Pickups  [F8] Ult  [%s] Debug",
+            GetInputDisplayName(settings.keys.debug));
+        int hw = MeasureText(hint, 14);
+        DrawText(hint, SCREEN_WIDTH - hw - 18, SCREEN_HEIGHT - 22, 14, GRAY);
     }
 }
 
 // ============================================================
-// 6. 主選單、三頁式設定畫面與結算畫面
+// 6. 主選單、三頁式設定畫面（含滾輪捲動按鍵設定）與結算畫面
 // ============================================================
-// 回傳值: 0=無動作, 1=進入遊戲, 2=測試房間, 3=設定, 4=退出遊戲
 static int DrawMainMenuUI(const GameSettings& settings) {
-    // 標題與裝飾線
     const char* title = "PHANTOM DASH";
     int titleW = MeasureText(title, 62);
     DrawText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 108, 62, Fade(BLUE, 0.55f));
@@ -935,7 +1018,6 @@ static int DrawMainMenuUI(const GameSettings& settings) {
     int subW = MeasureText(sub, 20);
     DrawText(sub, (SCREEN_WIDTH - subW) / 2, 174, 20, LIGHTGRAY);
 
-    // 中央主選單按鈕卡片
     int cardW = 420;
     int cardH = 345;
     int cardX = (SCREEN_WIDTH - cardW) / 2;
@@ -952,7 +1034,6 @@ static int DrawMainMenuUI(const GameSettings& settings) {
     if (DrawTechButton({ btnX, static_cast<float>(cardY + 182), btnW, btnH }, "SETTINGS", 22, GREEN))   action = 3;
     if (DrawTechButton({ btnX, static_cast<float>(cardY + 256), btnW, btnH }, "EXIT GAME", 22, RED))     action = 4;
 
-    // 底部狀態提示
     const char* footer = TextFormat("MODE: %s   |   AUDIO: %s   |   View Controls in SETTINGS",
         settings.magnetAssist ? "EASY (MAGNET)" : "NORMAL",
         settings.muted ? "MUTED" : "ON");
@@ -962,9 +1043,9 @@ static int DrawMainMenuUI(const GameSettings& settings) {
     return action;
 }
 
-// 回傳 true 代表玩家按下返回
 static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio,
-    int& activeTab, int& rebindingIndex, int& activeSlider) {
+    int& activeTab, int& rebindingIndex, int& activeSlider,
+    float& keybindScroll, bool suppressUiClick) {
     DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.52f));
 
     int px = 190;
@@ -973,6 +1054,8 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
     int ph = 604;
     DrawTechPanel(px, py, pw, ph, Fade(Color{ 10, 15, 30, 255 }, 0.94f), SKYBLUE);
 
+    bool uiEnabled = !suppressUiClick && (rebindingIndex == -1);
+
     DrawText("SETTINGS", px + 28, py + 22, 32, Color{ 115, 225, 255, 255 });
 
     // 上方 3 個分頁按鈕
@@ -980,7 +1063,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
     const Color tabColors[3] = { SKYBLUE, GOLD, GREEN };
     for (int i = 0; i < 3; ++i) {
         Rectangle tabRect = { static_cast<float>(px + 225 + i * 212), static_cast<float>(py + 18), 198.0f, 40.0f };
-        if (DrawTechButton(tabRect, tabLabels[i], 16, tabColors[i], activeTab == i)) {
+        if (DrawTechButton(tabRect, tabLabels[i], 16, tabColors[i], activeTab == i, uiEnabled)) {
             PlaySfx(audio, settings, audio.sfxUiClick);
             activeTab = i;
             rebindingIndex = -1;
@@ -1013,35 +1096,33 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             ApplyAudioVolumes(audio, settings);
         }
 
-        // 右側「試聽音效」與「一鍵靜音」按鈕
         if (DrawTechButton({ sx + sw + 34.0f, static_cast<float>(py + 132), 185.0f, 44.0f },
             settings.muted ? "MUTE: ON" : "MUTE: OFF", 16,
-            settings.muted ? RED : GREEN, settings.muted)) {
+            settings.muted ? RED : GREEN, settings.muted, uiEnabled)) {
             settings.muted = !settings.muted;
             ApplyAudioVolumes(audio, settings);
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
         if (DrawTechButton({ sx + sw + 34.0f, static_cast<float>(py + 292), 185.0f, 44.0f },
-            "TEST SFX", 16, GOLD)) {
+            "TEST SFX", 16, GOLD, false, uiEnabled)) {
             PlaySfx(audio, settings, audio.sfxPickup);
         }
 
         DrawLine(px + 60, py + 362, px + pw - 60, py + 362, Fade(WHITE, 0.16f));
 
-        // 遊戲輔助選項（磁吸）
         DrawText("GAMEPLAY ASSIST", px + 90, py + 386, 18, SKYBLUE);
         DrawText("Auto-pull nearby drops toward your ship (recommended for Easy mode).",
             px + 90, py + 414, 15, LIGHTGRAY);
 
         if (DrawTechButton({ static_cast<float>(px + 90), static_cast<float>(py + 448), 320.0f, 44.0f },
             settings.magnetAssist ? "PICKUP MAGNET: ON (EASY)" : "PICKUP MAGNET: OFF (NORMAL)",
-            16, settings.magnetAssist ? SKYBLUE : ORANGE, settings.magnetAssist)) {
+            16, settings.magnetAssist ? SKYBLUE : ORANGE, settings.magnetAssist, uiEnabled)) {
             settings.magnetAssist = !settings.magnetAssist;
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
 
         if (DrawTechButton({ static_cast<float>(px + 545), static_cast<float>(py + 448), 265.0f, 44.0f },
-            "RESET AUDIO DEFAULTS", 15, GRAY)) {
+            "RESET AUDIO DEFAULTS", 15, GRAY, false, uiEnabled)) {
             settings.masterVolume = 0.80f;
             settings.musicVolume = 0.55f;
             settings.sfxVolume = 0.80f;
@@ -1050,44 +1131,123 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
     }
-    // === 分頁 1：自訂按鍵 ===
+    // === 分頁 1：可滾輪捲動的全按鍵自訂清單 ===
     else if (activeTab == 1) {
-        const char* actionNames[11] = {
-            "Move Up", "Move Down", "Move Left", "Move Right", "Phantom Dash",
-            "Ultimate Wheel", "Cast Ultimate", "Ult 1: Chrono", "Ult 2: Nova", "Ult 3: Restore", "Ult 4: Laser"
+        struct KeySection {
+            const char* title;
+            Color color;
+            int startIdx;
+            int endIdx;
+        };
+        const KeySection sections[3] = {
+            { "MOVEMENT & COMBAT  (Aim is fixed to Mouse)", SKYBLUE, 0,  6 },
+            { "ULTIMATE SKILLS",                            GOLD,    6,  13 },
+            { "SYSTEM & SHORTCUTS",                         GREEN,   13, 16 }
         };
 
-        DrawText("Click any key button, then press a new key to rebind (ESC to cancel).",
-            px + 42, py + 90, 16, LIGHTGRAY);
+        // 頂部狀態提示列
+        if (rebindingIndex != -1) {
+            DrawRectangle(px + 34, py + 82, pw - 68, 30, Fade(GOLD, 0.20f));
+            DrawRectangleLines(px + 34, py + 82, pw - 68, 30, GOLD);
+            const char* prompt = TextFormat("BINDING [%s]: Press any Key or Mouse Button  (ESC to Cancel)",
+                GetKeyBindingLabel(rebindingIndex));
+            int pwTxt = MeasureText(prompt, 16);
+            DrawText(prompt, px + (pw - pwTxt) / 2, py + 89, 16, YELLOW);
+        }
+        else {
+            DrawText("Click any binding to assign a Keyboard Key or Mouse Button.  Use Mouse Wheel to scroll.",
+                px + 36, py + 88, 16, LIGHTGRAY);
+        }
 
-        for (int i = 0; i < 11; ++i) {
-            bool rightCol = (i >= 5);
-            int row = rightCol ? (i - 5) : i;
-            float rx = static_cast<float>(rightCol ? (px + 468) : (px + 42));
-            float ry = static_cast<float>(py + 128 + row * 56);
+        // 捲動可視區域（Viewport）
+        Rectangle viewRect = {
+            static_cast<float>(px + 34),
+            static_cast<float>(py + 122),
+            static_cast<float>(pw - 94),
+            382.0f
+        };
+        const float headerH = 38.0f;
+        const float rowH = 52.0f;
+        const float contentHeight = 3.0f * headerH + KEYBIND_COUNT * rowH + 22.0f;
+        float maxScroll = contentHeight - viewRect.height;
+        if (maxScroll < 0.0f) maxScroll = 0.0f;
 
-            DrawText(actionNames[i], static_cast<int>(rx), static_cast<int>(ry + 12), 17, WHITE);
+        // 滑鼠滾輪控制捲動（非監聽狀態時生效）
+        Vector2 m = GetMousePosition();
+        if (rebindingIndex == -1 && CheckCollisionPointRec(m, { static_cast<float>(px), static_cast<float>(py),
+                                                                static_cast<float>(pw), static_cast<float>(ph) })) {
+            float wheel = GetMouseWheelMove();
+            if (wheel != 0.0f) {
+                keybindScroll -= wheel * 46.0f;
+            }
+        }
+        if (keybindScroll < 0.0f) keybindScroll = 0.0f;
+        if (keybindScroll > maxScroll) keybindScroll = maxScroll;
 
-            int* slot = GetKeyBindingSlot(settings.keys, i);
-            bool listening = (rebindingIndex == i);
-            const char* keyLabel = listening ? "PRESS KEY..." : GetKeyDisplayName(*slot);
+        // 捲動框底板與邊線
+        DrawRectangleRec(viewRect, Fade(Color{ 6, 10, 22, 255 }, 0.72f));
+        DrawRectangleLinesEx(viewRect, 1.2f, Fade(SKYBLUE, 0.35f));
 
-            Rectangle btnRect = { rx + 190.0f, ry, 195.0f, 42.0f };
-            if (DrawTechButton(btnRect, keyLabel, 16, listening ? YELLOW : SKYBLUE, listening)) {
-                PlaySfx(audio, settings, audio.sfxUiClick);
-                rebindingIndex = listening ? -1 : i;
+        bool mouseInsideView = CheckCollisionPointRec(m, viewRect);
+
+        // 裁切區內繪製所有按鍵項目
+        BeginScissorMode(static_cast<int>(viewRect.x), static_cast<int>(viewRect.y),
+            static_cast<int>(viewRect.width), static_cast<int>(viewRect.height));
+
+        float curY = viewRect.y + 10.0f - keybindScroll;
+        for (int s = 0; s < 3; ++s) {
+            // 類別標題
+            if (curY + headerH >= viewRect.y && curY <= viewRect.y + viewRect.height) {
+                DrawText(sections[s].title, static_cast<int>(viewRect.x + 18), static_cast<int>(curY + 8),
+                    16, sections[s].color);
+                DrawLine(static_cast<int>(viewRect.x + 16), static_cast<int>(curY + 30),
+                    static_cast<int>(viewRect.x + viewRect.width - 16), static_cast<int>(curY + 30),
+                    Fade(sections[s].color, 0.35f));
+            }
+            curY += headerH;
+
+            // 各功能按鍵列
+            for (int i = sections[s].startIdx; i < sections[s].endIdx; ++i) {
+                if (curY + rowH >= viewRect.y && curY <= viewRect.y + viewRect.height) {
+                    Rectangle rowBg = { viewRect.x + 14.0f, curY + 2.0f, viewRect.width - 28.0f, 44.0f };
+                    bool listening = (rebindingIndex == i);
+                    bool rowHover = uiEnabled && mouseInsideView && CheckCollisionPointRec(m, rowBg);
+
+                    DrawRectangleRec(rowBg, listening ? Fade(GOLD, 0.16f)
+                        : (rowHover ? Fade(SKYBLUE, 0.10f) : Fade(Color{ 18, 25, 44, 255 }, 0.65f)));
+
+                    DrawText(GetKeyBindingLabel(i), static_cast<int>(rowBg.x + 18), static_cast<int>(rowBg.y + 12),
+                        18, WHITE);
+
+                    int* slot = GetKeyBindingSlot(settings.keys, i);
+                    const char* keyLabel = listening ? "PRESS KEY / MOUSE..." : GetInputDisplayName(*slot);
+                    Rectangle btnRect = { rowBg.x + rowBg.width - 245.0f, rowBg.y + 3.0f, 232.0f, 38.0f };
+
+                    if (DrawTechButton(btnRect, keyLabel, 16, listening ? YELLOW : sections[s].color,
+                        listening, uiEnabled && mouseInsideView)) {
+                        PlaySfx(audio, settings, audio.sfxUiClick);
+                        rebindingIndex = i;
+                    }
+                }
+                curY += rowH;
             }
         }
 
-        DrawText("Fixed Controls: Mouse = Aim  |  LMB = Shoot  |  RMB = Alt Cast  |  F1-F10 = Demo/Debug",
-            px + 42, py + 478, 14, GRAY);
+        EndScissorMode();
 
-        if (DrawTechButton({ static_cast<float>(px + 42), static_cast<float>(py + 520), 230.0f, 44.0f },
-            "RESET DEFAULT KEYS", 15, ORANGE)) {
+        // 右側可拖曳捲軸
+        Rectangle sbTrack = { viewRect.x + viewRect.width + 12.0f, viewRect.y, 14.0f, viewRect.height };
+        DrawVerticalScrollbar(10, activeSlider, sbTrack, contentHeight, keybindScroll, GOLD, uiEnabled);
+
+        // 底部按鈕與固定鍵備註
+        if (DrawTechButton({ static_cast<float>(px + 34), static_cast<float>(py + ph - 66), 235.0f, 44.0f },
+            "RESET DEFAULT KEYS", 15, ORANGE, false, uiEnabled)) {
             settings.keys = KeyBindings{};
             rebindingIndex = -1;
             PlaySfx(audio, settings, audio.sfxUiClick);
         }
+
+        DrawText("Demo Sandbox Spawners remain on F1-F9", px + 292, py + ph - 51, 14, GRAY);
     }
     // === 分頁 2：遊戲操作與機制說明（動態顯示自訂鍵位） ===
     else {
@@ -1096,21 +1256,22 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         int rx = px + 468;
         int cy = py + 94;
 
-        // 左欄：飛行與戰鬥操作
         DrawTechPanel(lx, cy, 404, 412, Fade(Color{ 14, 22, 42, 255 }, 0.82f), SKYBLUE);
         DrawText("FLIGHT & COMBAT CONTROLS", lx + 18, cy + 16, 18, SKYBLUE);
         DrawLine(lx + 18, cy + 42, lx + 386, cy + 42, Fade(SKYBLUE, 0.35f));
 
         DrawText(TextFormat("[%s/%s/%s/%s]  Move Ship",
-            GetKeyDisplayName(k.moveUp), GetKeyDisplayName(k.moveLeft),
-            GetKeyDisplayName(k.moveDown), GetKeyDisplayName(k.moveRight)),
+            GetInputDisplayName(k.moveUp), GetInputDisplayName(k.moveLeft),
+            GetInputDisplayName(k.moveDown), GetInputDisplayName(k.moveRight)),
             lx + 18, cy + 56, 15, WHITE);
-        DrawText("[Mouse / LMB]   Aim & Fire Energy Bolts", lx + 18, cy + 84, 15, WHITE);
-        DrawText(TextFormat("[%s]  Phantom Dash (Invincible)", GetKeyDisplayName(k.dash)),
+        DrawText(TextFormat("[Mouse / %s]  Aim & Fire Energy Bolts", GetInputDisplayName(k.shoot)),
+            lx + 18, cy + 84, 15, WHITE);
+        DrawText(TextFormat("[%s]  Phantom Dash (Invincible)", GetInputDisplayName(k.dash)),
             lx + 18, cy + 112, 15, YELLOW);
-        DrawText(TextFormat("[Hold %s]  Tactical Slow-Mo Wheel", GetKeyDisplayName(k.ultWheel)),
+        DrawText(TextFormat("[Hold %s]  Tactical Slow-Mo Wheel", GetInputDisplayName(k.ultWheel)),
             lx + 18, cy + 140, 15, GOLD);
-        DrawText(TextFormat("[RMB / %s]  Cast Ultimate (at 100%%)", GetKeyDisplayName(k.ultCast)),
+        DrawText(TextFormat("[%s / %s]  Cast Ultimate (at 100%%)",
+            GetInputDisplayName(k.ultCastPrimary), GetInputDisplayName(k.ultCastAlt)),
             lx + 18, cy + 168, 15, GOLD);
 
         DrawLine(lx + 18, cy + 204, lx + 386, cy + 204, Fade(WHITE, 0.16f));
@@ -1122,33 +1283,35 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         DrawText("+ [R]  Orange Gem:    8s Rapid Fire & Speed", lx + 18, cy + 348, 14, ORANGE);
         DrawText("+ [2X] Gold Emblem:   8s Twin Barrel Cannons", lx + 18, cy + 372, 14, GOLD);
 
-        // 右欄：四大戰術大招與快捷鍵
         DrawTechPanel(rx, cy, 396, 412, Fade(Color{ 14, 22, 42, 255 }, 0.82f), GOLD);
         DrawText("4 TACTICAL ULTIMATES", rx + 18, cy + 16, 18, GOLD);
         DrawLine(rx + 18, cy + 42, rx + 378, cy + 42, Fade(GOLD, 0.35f));
 
-        DrawText(TextFormat("[%s / UP] CHRONO AEGIS", GetKeyDisplayName(k.ult1)), rx + 18, cy + 56, 15, SKYBLUE);
+        DrawText(TextFormat("[%s / UP] CHRONO AEGIS", GetInputDisplayName(k.ult1)), rx + 18, cy + 56, 15, SKYBLUE);
         DrawText("75% slow-motion + 4.5s invulnerability.", rx + 26, cy + 78, 13, LIGHTGRAY);
 
-        DrawText(TextFormat("[%s / RIGHT] NOVA PULSE", GetKeyDisplayName(k.ult2)), rx + 18, cy + 112, 15, ORANGE);
+        DrawText(TextFormat("[%s / RIGHT] NOVA PULSE", GetInputDisplayName(k.ult2)), rx + 18, cy + 112, 15, ORANGE);
         DrawText("Clears all enemy bullets & shatters shields.", rx + 26, cy + 134, 13, LIGHTGRAY);
 
-        DrawText(TextFormat("[%s / DOWN] AEGIS RESTORE", GetKeyDisplayName(k.ult3)), rx + 18, cy + 168, 15, GREEN);
+        DrawText(TextFormat("[%s / DOWN] AEGIS RESTORE", GetInputDisplayName(k.ult3)), rx + 18, cy + 168, 15, GREEN);
         DrawText("Full HP + 1-Layer Shield + 4.0s invuln.", rx + 26, cy + 190, 13, LIGHTGRAY);
 
-        DrawText(TextFormat("[%s / LEFT] HYPER LASER", GetKeyDisplayName(k.ult4)), rx + 18, cy + 224, 15, MAGENTA);
+        DrawText(TextFormat("[%s / LEFT] HYPER LASER", GetInputDisplayName(k.ult4)), rx + 18, cy + 224, 15, MAGENTA);
         DrawText("2.2s piercing beam that burns through shields.", rx + 26, cy + 246, 13, LIGHTGRAY);
 
         DrawLine(rx + 18, cy + 282, rx + 378, cy + 282, Fade(WHITE, 0.16f));
         DrawText("SYSTEM & SHOWCASE KEYS", rx + 18, cy + 296, 16, WHITE);
-        DrawText("[ESC] Pause Menu     |   [V] Quick Mute", rx + 18, cy + 324, 14, LIGHTGRAY);
-        DrawText("[F2]  God Mode       |   [F10] FPS & Hitboxes", rx + 18, cy + 348, 14, LIGHTGRAY);
+        DrawText(TextFormat("[%s] Pause Menu  |  [%s] Quick Mute",
+            GetInputDisplayName(k.pause), GetInputDisplayName(k.mute)),
+            rx + 18, cy + 324, 14, LIGHTGRAY);
+        DrawText(TextFormat("[F2] God Mode   |  [%s] FPS & Hitboxes", GetInputDisplayName(k.debug)),
+            rx + 18, cy + 348, 14, LIGHTGRAY);
         DrawText("[F1-F9] Demo Sandbox Spawners & Reset", rx + 18, cy + 372, 14, GOLD);
     }
 
     // 底部返回按鈕
     if (DrawTechButton({ static_cast<float>(px + pw - 210), static_cast<float>(py + ph - 66), 178.0f, 44.0f },
-        "BACK [ESC]", 17, SKYBLUE)) {
+        "BACK [ESC]", 17, SKYBLUE, false, uiEnabled)) {
         PlaySfx(audio, settings, audio.sfxUiClick);
         rebindingIndex = -1;
         activeSlider = -1;
@@ -1157,7 +1320,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
     return false;
 }
 
-// 回傳值: 0=無動作, 1=再玩一次, 2=回主選單
 static int DrawEndScreenCardUI(bool victory, int score, const ArenaManager& arena) {
     DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, Fade(BLACK, 0.65f));
 
@@ -1204,6 +1366,7 @@ int main() {
     int settingsTab = 0;
     int rebindingIndex = -1;
     int activeSlider = -1;
+    float keybindScroll = 0.0f;
     bool shouldExit = false;
 
     bool sandboxMode = false;
@@ -1227,14 +1390,17 @@ int main() {
 
     while (!WindowShouldClose() && !shouldExit) {
         float dt = GetFrameTime();
+        bool suppressSettingsClick = false;
 
-        // 保持背景深空配樂無縫循環
         if (audio.ready && !IsSoundPlaying(audio.bgm)) {
             PlaySound(audio.bgm);
         }
 
-        // 全域快速靜音（正在綁定按鍵時略過，避免把 V 綁鍵時順便靜音）
-        if (rebindingIndex == -1 && IsKeyPressed(KEY_V)) {
+        // 快速靜音（若綁在滑鼠鍵，只在戰鬥中觸發，避免影響選單點擊）
+        bool muteIsMouse = (settings.keys.mute >= INPUT_MOUSE_BASE);
+        if (rebindingIndex == -1 && state != GameState::SETTINGS &&
+            (state == GameState::PLAYING || !muteIsMouse) &&
+            IsInputPressed(settings.keys.mute)) {
             settings.muted = !settings.muted;
             ApplyAudioVolumes(audio, settings);
         }
@@ -1258,26 +1424,27 @@ int main() {
         else if (state == GameState::SETTINGS) {
             UpdateSpaceBackground(spaceBg, dt * 0.45f, false);
 
-            // 正在監聽按鍵綁定
             if (rebindingIndex != -1) {
                 if (IsKeyPressed(KEY_ESCAPE)) {
                     rebindingIndex = -1;
+                    suppressSettingsClick = true;
                 }
                 else {
-                    int newKey = CaptureAnyPressedKeyForRebind();
-                    if (newKey != 0) {
+                    int newInput = CaptureAnyPressedInputForRebind();
+                    if (newInput != 0) {
                         int* targetSlot = GetKeyBindingSlot(settings.keys, rebindingIndex);
-                        int oldKey = *targetSlot;
-                        // 若其他動作原本綁了這個鍵，自動互換避免重複
-                        for (int i = 0; i < 11; ++i) {
+                        int oldInput = *targetSlot;
+                        // 若與其他動作重複，自動互換
+                        for (int i = 0; i < KEYBIND_COUNT; ++i) {
                             if (i == rebindingIndex) continue;
                             int* other = GetKeyBindingSlot(settings.keys, i);
-                            if (*other == newKey) {
-                                *other = oldKey;
+                            if (*other == newInput) {
+                                *other = oldInput;
                             }
                         }
-                        *targetSlot = newKey;
+                        *targetSlot = newInput;
                         rebindingIndex = -1;
+                        suppressSettingsClick = true;
                         PlaySfx(audio, settings, audio.sfxUiClick);
                     }
                 }
@@ -1289,11 +1456,11 @@ int main() {
             }
         }
         else if (state == GameState::PLAYING) {
-            if (IsKeyPressed(KEY_F10)) {
+            if (IsInputPressed(settings.keys.debug)) {
                 showDebug = !showDebug;
             }
 
-            if (IsKeyPressed(KEY_ESCAPE)) {
+            if (IsInputPressed(settings.keys.pause)) {
                 state = GameState::PAUSED;
             }
             else if (arena.bossDying) {
@@ -1674,7 +1841,8 @@ int main() {
             }
         }
         else if (state == GameState::PAUSED) {
-            if (IsKeyPressed(KEY_ESCAPE)) {
+            bool pauseKeyResume = (settings.keys.pause < INPUT_MOUSE_BASE) && IsInputPressed(settings.keys.pause);
+            if (IsKeyPressed(KEY_ESCAPE) || pauseKeyResume) {
                 state = GameState::PLAYING;
             }
             else if (IsKeyPressed(KEY_R)) {
@@ -1735,7 +1903,8 @@ int main() {
             }
         }
         else if (state == GameState::SETTINGS) {
-            if (DrawSettingsScreenUI(settings, audio, settingsTab, rebindingIndex, activeSlider)) {
+            if (DrawSettingsScreenUI(settings, audio, settingsTab, rebindingIndex, activeSlider,
+                keybindScroll, suppressSettingsClick)) {
                 state = settingsReturnState;
             }
         }
@@ -1782,7 +1951,7 @@ int main() {
             DrawUltimateWheel(ult);
 
             if (showDebug) {
-                DrawDebugTelemetryPanel(bullets, enemies, particles, godMode);
+                DrawDebugTelemetryPanel(bullets, enemies, particles, settings.keys, godMode);
             }
 
             if (state == GameState::PLAYING) {
@@ -1801,7 +1970,8 @@ int main() {
 
                 float bx = static_cast<float>(px + 45);
                 float bw = static_cast<float>(pw - 90);
-                if (DrawTechButton({ bx, static_cast<float>(py + 76),  bw, 46.0f }, "RESUME [ESC]", 18, SKYBLUE)) {
+                if (DrawTechButton({ bx, static_cast<float>(py + 76),  bw, 46.0f },
+                    TextFormat("RESUME [%s]", GetInputDisplayName(settings.keys.pause)), 18, SKYBLUE)) {
                     PlaySfx(audio, settings, audio.sfxUiClick);
                     state = GameState::PLAYING;
                 }

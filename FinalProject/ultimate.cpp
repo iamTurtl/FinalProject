@@ -87,9 +87,9 @@ bool IsUltimateWheelOpen(const UltimateSystem& ult) {
 
 void UpdateUltimateWheelInput(UltimateSystem& ult, const KeyBindings& keys) {
     bool active = IsUltimateActive(ult);
-    bool wheelPressed = IsKeyPressed(keys.ultWheel) ||
+    bool wheelPressed = IsInputPressed(keys.ultWheel) ||
         (keys.ultWheel == KEY_LEFT_SHIFT && IsKeyPressed(KEY_RIGHT_SHIFT));
-    bool wheelDown = IsKeyDown(keys.ultWheel) ||
+    bool wheelDown = IsInputDown(keys.ultWheel) ||
         (keys.ultWheel == KEY_LEFT_SHIFT && IsKeyDown(KEY_RIGHT_SHIFT));
 
     if (!ult.wheelOpen) {
@@ -216,10 +216,10 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
 
     if (!active && !ult.wheelOpen && ult.swapCooldownTimer <= 0.0f) {
         int requested = -1;
-        if (IsKeyPressed(keys.ult1)) requested = 0;
-        else if (IsKeyPressed(keys.ult2)) requested = 1;
-        else if (IsKeyPressed(keys.ult3)) requested = 2;
-        else if (IsKeyPressed(keys.ult4)) requested = 3;
+        if (IsInputPressed(keys.ult1)) requested = 0;
+        else if (IsInputPressed(keys.ult2)) requested = 1;
+        else if (IsInputPressed(keys.ult3)) requested = 2;
+        else if (IsInputPressed(keys.ult4)) requested = 3;
 
         if (requested != -1 && static_cast<int>(ult.selected) != requested) {
             ult.selected = static_cast<UltType>(requested);
@@ -227,7 +227,7 @@ void UpdateUltimate(UltimateSystem& ult, Player& player, std::vector<Bullet>& bu
         }
     }
 
-    bool wantCast = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(keys.ultCast);
+    bool wantCast = IsInputPressed(keys.ultCastPrimary) || IsInputPressed(keys.ultCastAlt);
     if (allowCast && wantCast && !ult.wheelOpen && IsUltimateReady(ult)) {
         CastSelectedUltimate(ult, player, enemies, pickups, score);
     }
@@ -399,7 +399,7 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
     const char* shortNames[4] = { "CHRONO", "NOVA", "RESTORE", "LASER" };
     const Color colors[4] = { SKYBLUE, ORANGE, GREEN, MAGENTA };
 
-    const int slotW = 112;
+    const int slotW = 124;
     const int slotH = 34;
     const int gap = 8;
     const int totalW = slotW * 4 + gap * 3;
@@ -436,12 +436,15 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
             static_cast<int>(ult.energy), ult.castCooldownTimer);
     }
     else if (ready) {
-        statusText = TextFormat("ULT READY! [RMB / %s] Cast  |  [Hold %s] Wheel",
-            GetKeyDisplayName(keys.ultCast), GetKeyDisplayName(keys.ultWheel));
+        statusText = TextFormat("ULT READY! [%s / %s] Cast  |  [Hold %s] Wheel",
+            GetInputDisplayName(keys.ultCastPrimary),
+            GetInputDisplayName(keys.ultCastAlt),
+            GetInputDisplayName(keys.ultWheel));
     }
     else {
         statusText = TextFormat("ULT ENERGY: %d / 100  |  [Hold %s] Wheel",
-            static_cast<int>(ult.energy), GetKeyDisplayName(keys.ultWheel));
+            static_cast<int>(ult.energy),
+            GetInputDisplayName(keys.ultWheel));
     }
 
     if (eRatio < 0.0f) eRatio = 0.0f;
@@ -467,9 +470,15 @@ void DrawUltimateHUD(const UltimateSystem& ult, const KeyBindings& keys) {
             isSelected ? 2.5f : 1.0f,
             isSelected ? colors[i] : GRAY);
 
-        const char* label = TextFormat("%s:%s", GetKeyDisplayName(ultKeys[i]), shortNames[i]);
-        int tw = MeasureText(label, 13);
-        DrawText(label, sx + (slotW - tw) / 2, slotY + 10, 13, isSelected ? WHITE : LIGHTGRAY);
+        const char* label = TextFormat("%s:%s", GetInputDisplayName(ultKeys[i]), shortNames[i]);
+        int fontSize = 13;
+        int tw = MeasureText(label, fontSize);
+        if (tw > slotW - 10) {
+            fontSize = 11;
+            tw = MeasureText(label, fontSize);
+        }
+        DrawText(label, sx + (slotW - tw) / 2, slotY + (slotH - fontSize) / 2,
+            fontSize, isSelected ? WHITE : LIGHTGRAY);
 
         if (!isSelected && (ult.swapCooldownTimer > 0.0f || active)) {
             float ratio = active ? 1.0f : (ult.swapCooldownTimer / ULT_SWAP_COOLDOWN);

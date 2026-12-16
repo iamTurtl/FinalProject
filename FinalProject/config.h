@@ -14,19 +14,39 @@ enum class GameState {
     GAME_OVER
 };
 
-// 可自訂按鍵配置
+// 統一編碼鍵盤與滑鼠按鍵（滑鼠按鍵自 1000 起算，與 Raylib KeyboardKey 不重疊）
+constexpr int INPUT_MOUSE_BASE = 1000;
+constexpr int INPUT_MOUSE_LEFT = INPUT_MOUSE_BASE + MOUSE_BUTTON_LEFT;
+constexpr int INPUT_MOUSE_RIGHT = INPUT_MOUSE_BASE + MOUSE_BUTTON_RIGHT;
+constexpr int INPUT_MOUSE_MIDDLE = INPUT_MOUSE_BASE + MOUSE_BUTTON_MIDDLE;
+constexpr int INPUT_MOUSE_SIDE = INPUT_MOUSE_BASE + MOUSE_BUTTON_SIDE;
+constexpr int INPUT_MOUSE_EXTRA = INPUT_MOUSE_BASE + MOUSE_BUTTON_EXTRA;
+
+constexpr int KEYBIND_COUNT = 16;
+
+// 全按鍵自訂配置（除滑鼠瞄準 Aim 外皆可自訂）
 struct KeyBindings {
+    // 移動與戰鬥
     int moveUp = KEY_W;
     int moveDown = KEY_S;
     int moveLeft = KEY_A;
     int moveRight = KEY_D;
+    int shoot = INPUT_MOUSE_LEFT;
     int dash = KEY_SPACE;
+
+    // 大招系統
     int ultWheel = KEY_LEFT_SHIFT;
-    int ultCast = KEY_E;
+    int ultCastPrimary = INPUT_MOUSE_RIGHT;
+    int ultCastAlt = KEY_E;
     int ult1 = KEY_ONE;
     int ult2 = KEY_TWO;
     int ult3 = KEY_THREE;
     int ult4 = KEY_FOUR;
+
+    // 系統快捷鍵
+    int pause = KEY_ESCAPE;
+    int mute = KEY_V;
+    int debug = KEY_F10;
 };
 
 // 遊戲全域設定（音量、輔助與按鍵）
@@ -39,8 +59,32 @@ struct GameSettings {
     KeyBindings keys{};
 };
 
-inline const char* GetKeyDisplayName(int key) {
-    switch (key) {
+inline bool IsInputDown(int code) {
+    if (code <= 0) return false;
+    if (code >= INPUT_MOUSE_BASE) {
+        return IsMouseButtonDown(code - INPUT_MOUSE_BASE);
+    }
+    return IsKeyDown(code);
+}
+
+inline bool IsInputPressed(int code) {
+    if (code <= 0) return false;
+    if (code >= INPUT_MOUSE_BASE) {
+        return IsMouseButtonPressed(code - INPUT_MOUSE_BASE);
+    }
+    return IsKeyPressed(code);
+}
+
+inline const char* GetInputDisplayName(int code) {
+    switch (code) {
+        // 滑鼠按鍵
+    case INPUT_MOUSE_LEFT:   return "LMB";
+    case INPUT_MOUSE_RIGHT:  return "RMB";
+    case INPUT_MOUSE_MIDDLE: return "MMB";
+    case INPUT_MOUSE_SIDE:   return "MOUSE 4";
+    case INPUT_MOUSE_EXTRA:  return "MOUSE 5";
+
+        // 英文字母
     case KEY_A: return "A"; case KEY_B: return "B"; case KEY_C: return "C";
     case KEY_D: return "D"; case KEY_E: return "E"; case KEY_F: return "F";
     case KEY_G: return "G"; case KEY_H: return "H"; case KEY_I: return "I";
@@ -50,10 +94,25 @@ inline const char* GetKeyDisplayName(int key) {
     case KEY_S: return "S"; case KEY_T: return "T"; case KEY_U: return "U";
     case KEY_V: return "V"; case KEY_W: return "W"; case KEY_X: return "X";
     case KEY_Y: return "Y"; case KEY_Z: return "Z";
+
+        // 數字與數字鍵盤
     case KEY_ZERO:  return "0"; case KEY_ONE:   return "1"; case KEY_TWO:   return "2";
     case KEY_THREE: return "3"; case KEY_FOUR:  return "4"; case KEY_FIVE:  return "5";
     case KEY_SIX:   return "6"; case KEY_SEVEN: return "7"; case KEY_EIGHT: return "8";
     case KEY_NINE:  return "9";
+    case KEY_KP_0: return "NUM 0"; case KEY_KP_1: return "NUM 1"; case KEY_KP_2: return "NUM 2";
+    case KEY_KP_3: return "NUM 3"; case KEY_KP_4: return "NUM 4"; case KEY_KP_5: return "NUM 5";
+    case KEY_KP_6: return "NUM 6"; case KEY_KP_7: return "NUM 7"; case KEY_KP_8: return "NUM 8";
+    case KEY_KP_9: return "NUM 9";
+
+        // 功能鍵
+    case KEY_F1:  return "F1";  case KEY_F2:  return "F2";  case KEY_F3:  return "F3";
+    case KEY_F4:  return "F4";  case KEY_F5:  return "F5";  case KEY_F6:  return "F6";
+    case KEY_F7:  return "F7";  case KEY_F8:  return "F8";  case KEY_F9:  return "F9";
+    case KEY_F10: return "F10"; case KEY_F11: return "F11"; case KEY_F12: return "F12";
+
+        // 特殊與控制鍵
+    case KEY_ESCAPE:        return "ESC";
     case KEY_SPACE:         return "SPACE";
     case KEY_LEFT_SHIFT:    return "L-SHIFT";
     case KEY_RIGHT_SHIFT:   return "R-SHIFT";
@@ -64,21 +123,36 @@ inline const char* GetKeyDisplayName(int key) {
     case KEY_TAB:           return "TAB";
     case KEY_ENTER:         return "ENTER";
     case KEY_BACKSPACE:     return "BKSP";
+    case KEY_CAPS_LOCK:     return "CAPS";
+    case KEY_INSERT:        return "INS";
+    case KEY_DELETE:        return "DEL";
+    case KEY_HOME:          return "HOME";
+    case KEY_END:           return "END";
+    case KEY_PAGE_UP:       return "PGUP";
+    case KEY_PAGE_DOWN:     return "PGDN";
     case KEY_UP:            return "UP";
     case KEY_DOWN:          return "DOWN";
     case KEY_LEFT:          return "LEFT";
     case KEY_RIGHT:         return "RIGHT";
+
+        // 符號鍵
     case KEY_COMMA:         return ",";
     case KEY_PERIOD:        return ".";
     case KEY_SLASH:         return "/";
     case KEY_SEMICOLON:     return ";";
+    case KEY_APOSTROPHE:    return "'";
     case KEY_LEFT_BRACKET:  return "[";
     case KEY_RIGHT_BRACKET: return "]";
+    case KEY_BACKSLASH:     return "\\";
     case KEY_MINUS:         return "-";
     case KEY_EQUAL:         return "=";
     case KEY_GRAVE:         return "`";
     default:                return "KEY";
     }
+}
+
+inline const char* GetKeyDisplayName(int code) {
+    return GetInputDisplayName(code);
 }
 
 // 玩家數值

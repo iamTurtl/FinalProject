@@ -53,7 +53,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     const KeyBindings& keys,
     float moveDt, float skillCdDt, float realDt,
     bool allowShooting, bool ultReady, Color ultColor) {
-    // 1. 計算滑鼠瞄準方向
+    // 1. 計算滑鼠瞄準方向（Aim 固定跟隨滑鼠）
     Vector2 mousePos = GetMousePosition();
     Vector2 toMouse = { mousePos.x - player.pos.x, mousePos.y - player.pos.y };
     float aimLen = std::sqrt(toMouse.x * toMouse.x + toMouse.y * toMouse.y);
@@ -61,12 +61,12 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
         player.aimDir = { toMouse.x / aimLen, toMouse.y / aimLen };
     }
 
-    // 2. 讀取自訂移動按鍵並正規化
+    // 2. 讀取自訂移動輸入並正規化（支援鍵盤或滑鼠鍵）
     Vector2 moveInput = { 0.0f, 0.0f };
-    if (IsKeyDown(keys.moveUp))    moveInput.y -= 1.0f;
-    if (IsKeyDown(keys.moveDown))  moveInput.y += 1.0f;
-    if (IsKeyDown(keys.moveLeft))  moveInput.x -= 1.0f;
-    if (IsKeyDown(keys.moveRight)) moveInput.x += 1.0f;
+    if (IsInputDown(keys.moveUp))    moveInput.y -= 1.0f;
+    if (IsInputDown(keys.moveDown))  moveInput.y += 1.0f;
+    if (IsInputDown(keys.moveLeft))  moveInput.x -= 1.0f;
+    if (IsInputDown(keys.moveRight)) moveInput.x += 1.0f;
 
     float moveLen = std::sqrt(moveInput.x * moveInput.x + moveInput.y * moveInput.y);
     if (moveLen > 0.0001f) {
@@ -100,7 +100,7 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     }
 
     // 4. 觸發 Phantom Dash（自訂按鍵）
-    if (IsKeyPressed(keys.dash) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
+    if (IsInputPressed(keys.dash) && !player.isDashing && player.dashCooldownTimer <= 0.0f) {
         player.isDashing = true;
         player.dashTimer = DASH_DURATION;
         player.dashCooldownTimer = DASH_COOLDOWN;
@@ -128,8 +128,8 @@ void UpdatePlayer(Player& player, std::vector<Bullet>& bullets,
     if (player.pos.y < player.radius) player.pos.y = player.radius;
     if (player.pos.y > SCREEN_HEIGHT - player.radius) player.pos.y = SCREEN_HEIGHT - player.radius;
 
-    // 6. 滑鼠左鍵射擊
-    if (allowShooting && IsMouseButtonDown(MOUSE_BUTTON_LEFT) && player.fireTimer <= 0.0f) {
+    // 6. 自訂射擊按鍵（支援滑鼠鍵或鍵盤鍵）
+    if (allowShooting && IsInputDown(keys.shoot) && player.fireTimer <= 0.0f) {
         bool rapid = (player.rapidFireTimer > 0.0f);
         bool twin = (player.twinShotTimer > 0.0f);
 
