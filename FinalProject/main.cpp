@@ -591,7 +591,7 @@ static void DrawGuideKeyCard(float x, float y, float width, float height,
     DrawRectangleLinesEx(card, 1.2f, Fade(accent, 0.35f));
     DrawRectangle(static_cast<int>(x), static_cast<int>(y), 4, static_cast<int>(height), accent);
 
-    // 左側按鍵徽章（自動縮放字級，避免長按鍵名溢出）
+    // 左側按鍵徽章
     Rectangle badge = { x + 16.0f, y + (height - 38.0f) * 0.5f, 178.0f, 38.0f };
     DrawRectangleRec(badge, Fade(accent, 0.16f));
     DrawRectangleLinesEx(badge, 1.5f, accent);
@@ -606,10 +606,15 @@ static void DrawGuideKeyCard(float x, float y, float width, float height,
         static_cast<int>(badge.y + (badge.height - fs) * 0.5f),
         fs, WHITE);
 
-    // 右側放大標題與說明
+    // 右側放大標題與說明（自動防溢出縮放）
     float textX = x + 212.0f;
+    int maxTextW = static_cast<int>(width) - 226;
+    int descFs = 17;
+    while (descFs > 12 && MeasureText(desc, descFs) > maxTextW) {
+        --descFs;
+    }
     DrawText(title, static_cast<int>(textX), static_cast<int>(y + 10), 20, WHITE);
-    DrawText(desc, static_cast<int>(textX), static_cast<int>(y + 36), 17, Color{ 195, 210, 230, 255 });
+    DrawText(desc, static_cast<int>(textX), static_cast<int>(y + 37), descFs, Color{ 195, 210, 230, 255 });
 }
 
 // HOW TO PLAY 專用：帶實物圖示的掉落物說明卡片
@@ -623,29 +628,28 @@ static void DrawGuidePickupCard(float x, float y, float width, float height,
     DrawRectangleLinesEx(card, 1.2f, Fade(accent, 0.35f));
     DrawRectangle(static_cast<int>(x), static_cast<int>(y), 4, static_cast<int>(height), accent);
 
-    // 左側繪製與戰場一致的掉落物外型
     Vector2 ic = { x + 46.0f, y + height * 0.5f };
     const float r = 17.0f;
     DrawCircleV(ic, r + 6.0f, Fade(accent, 0.18f));
-    if (pickupKind == 0) { // HP
+    if (pickupKind == 0) {
         DrawCircleV(ic, r, Color{ 16, 36, 26, 255 });
         DrawCircleLines(static_cast<int>(ic.x), static_cast<int>(ic.y), r, GREEN);
         DrawRectangle(static_cast<int>(ic.x - 4), static_cast<int>(ic.y - 10), 8, 20, GREEN);
         DrawRectangle(static_cast<int>(ic.x - 10), static_cast<int>(ic.y - 4), 20, 8, GREEN);
     }
-    else if (pickupKind == 1) { // Shield
+    else if (pickupKind == 1) {
         DrawPoly(ic, 6, r + 1.0f, 30.0f, Color{ 14, 34, 52, 255 });
         DrawPolyLinesEx(ic, 6, r + 1.0f, 30.0f, 2.4f, SKYBLUE);
         int tw = MeasureText("S", 16);
         DrawText("S", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, WHITE);
     }
-    else if (pickupKind == 2) { // Rapid
+    else if (pickupKind == 2) {
         DrawPoly(ic, 4, r + 2.0f, 0.0f, Color{ 52, 26, 12, 255 });
         DrawPolyLinesEx(ic, 4, r + 2.0f, 0.0f, 2.4f, ORANGE);
         int tw = MeasureText("R", 16);
         DrawText("R", static_cast<int>(ic.x) - tw / 2, static_cast<int>(ic.y) - 8, 16, YELLOW);
     }
-    else { // Twin 2X
+    else {
         DrawPoly(ic, 8, r + 1.0f, 22.5f, Color{ 52, 40, 12, 255 });
         DrawPolyLinesEx(ic, 8, r + 1.0f, 22.5f, 2.4f, GOLD);
         int tw = MeasureText("2X", 14);
@@ -668,9 +672,15 @@ static void DrawGuideMechanicCard(float x, float y, float width, float height,
     DrawRectangleLinesEx(card, 1.2f, Fade(accent, 0.38f));
     DrawRectangle(static_cast<int>(x), static_cast<int>(y), 5, static_cast<int>(height), accent);
 
+    int maxW = static_cast<int>(width) - 36;
+    int fs1 = 17;
+    int fs2 = 17;
+    while (fs1 > 12 && MeasureText(line1, fs1) > maxW) --fs1;
+    while (fs2 > 12 && MeasureText(line2, fs2) > maxW) --fs2;
+
     DrawText(title, static_cast<int>(x + 20), static_cast<int>(y + 10), 20, accent);
-    DrawText(line1, static_cast<int>(x + 20), static_cast<int>(y + 38), 17, WHITE);
-    DrawText(line2, static_cast<int>(x + 20), static_cast<int>(y + 62), 17, Color{ 195, 210, 230, 255 });
+    DrawText(line1, static_cast<int>(x + 20), static_cast<int>(y + 38), fs1, WHITE);
+    DrawText(line2, static_cast<int>(x + 20), static_cast<int>(y + 62), fs2, Color{ 195, 210, 230, 255 });
 }
 
 static int* GetKeyBindingSlot(KeyBindings& keys, int index) {
@@ -1399,11 +1409,11 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         const float secGap = 18.0f;
         const float contentHeight =
             14.0f
-            + (secHeaderH + 5.0f * keyStep + secGap) // 1. Flight & Combat
-            + (secHeaderH + 4.0f * keyStep + secGap) // 2. 4 Tactical Ultimates
-            + (secHeaderH + 4.0f * pickupStep + secGap) // 3. Field Drops
-            + (secHeaderH + 3.0f * mechStep + secGap) // 4. Combat & Boss Mechanics
-            + (secHeaderH + 3.0f * keyStep + 10.0f); // 5. System & Showcase
+            + (secHeaderH + 5.0f * keyStep + secGap) // 1. Flight & Combat (5 cards)
+            + (secHeaderH + 4.0f * keyStep + secGap) // 2. 4 Tactical Ultimates (4 cards)
+            + (secHeaderH + 4.0f * pickupStep + secGap) // 3. Field Drops (4 cards)
+            + (secHeaderH + 3.0f * mechStep + secGap) // 4. Combat & Boss Mechanics (3 cards)
+            + (secHeaderH + 5.0f * keyStep + 10.0f); // 5. System & Showcase (5 cards)
 
         float maxScroll = contentHeight - viewRect.height;
         if (maxScroll < 0.0f) maxScroll = 0.0f;
@@ -1472,33 +1482,33 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += keyStep + secGap;
 
-        // --- Section 2: 四大戰術大招 ---
+        // --- Section 2: 四大戰術大招（已移除 UP/RIGHT/DOWN/LEFT 標示） ---
         DrawGuideSectionHeader(cardX, curY, cardW, "2. FOUR TACTICAL ULTIMATES", GOLD, viewRect);
         curY += secHeaderH;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            TextFormat("%s  (UP)", GetInputDisplayName(k.ult1)),
+            GetInputDisplayName(k.ult1),
             "CHRONO AEGIS  (4.5s)",
             "Slows enemies & bullets to 25% + 4.5s invulnerability.",
             SKYBLUE, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            TextFormat("%s  (RIGHT)", GetInputDisplayName(k.ult2)),
+            GetInputDisplayName(k.ult2),
             "NOVA PULSE  (Instant)",
             "Clears all enemy bullets, knocks foes back & breaks shields.",
             ORANGE, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            TextFormat("%s  (DOWN)", GetInputDisplayName(k.ult3)),
+            GetInputDisplayName(k.ult3),
             "AEGIS RESTORE  (4.0s)",
             "Restores full HP & 1-Layer Shield + 4.0s invulnerability.",
             GREEN, viewRect);
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            TextFormat("%s  (LEFT)", GetInputDisplayName(k.ult4)),
+            GetInputDisplayName(k.ult4),
             "HYPER LASER  (2.2s)",
             "Fires a piercing plasma beam that melts enemy shields.",
             MAGENTA, viewRect);
@@ -1557,7 +1567,7 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += mechStep + secGap;
 
-        // --- Section 5: 系統與展示快捷鍵 ---
+        // --- Section 5: 系統與展示快捷鍵（F10 與 F2 已獨立拆開） ---
         DrawGuideSectionHeader(cardX, curY, cardW, "5. SYSTEM & SHOWCASE SHORTCUTS", LIGHTGRAY, viewRect);
         curY += secHeaderH;
 
@@ -1576,14 +1586,27 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         curY += keyStep;
 
         DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
-            TextFormat("%s / %s", GetInputDisplayName(k.debug), GetInputDisplayName(k.demoGodMode)),
-            "Telemetry & Demo Sandbox Keys",
-            "Toggle FPS/Hitboxes & God Mode; rebind all demo keys in KEYBINDINGS.",
+            GetInputDisplayName(k.debug),
+            "Telemetry & Hitboxes",
+            "Toggle real-time FPS, entity counts, and collision hitboxes.",
+            GREEN, viewRect);
+        curY += keyStep;
+
+        DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
+            GetInputDisplayName(k.demoGodMode),
+            "God Mode  (Invincible)",
+            "Toggle invincibility for testing and demo showcase.",
+            GOLD, viewRect);
+        curY += keyStep;
+
+        DrawGuideKeyCard(cardX, curY, cardW, keyCardH,
+            "SANDBOX",
+            "Demo Sandbox Keys",
+            "Spawn enemies, pickups, or refill ult (see KEYBINDINGS).",
             ORANGE, viewRect);
 
         EndScissorMode();
 
-        // 右側可拖曳捲軸
         Rectangle sbTrack = { viewRect.x + viewRect.width + 12.0f, viewRect.y, 14.0f, viewRect.height };
         DrawVerticalScrollbar(11, activeSlider, sbTrack, contentHeight, howToPlayScroll, GREEN, uiEnabled);
 
