@@ -11,11 +11,13 @@
 #include <cstdint>
 
 // ============================================================
-// 1. 零外部檔程式合成背景音樂與音效系統
+// 1. 零外部檔程式合成背景音樂（主選單＋戰鬥雙軌）與音效系統
 // ============================================================
 struct SynthAudio {
     bool ready = false;
-    Sound bgm{};
+    bool inBattleMusic = false;
+    Sound bgmMenu{};
+    Sound bgmBattle{};
     Sound sfxUiClick{};
     Sound sfxShoot{};
     Sound sfxDash{};
@@ -81,6 +83,7 @@ static Sound BuildToneSound(float durationSec, float startFreq, float endFreq,
     return snd;
 }
 
+// 主選單專用：8 秒平靜深空環境配樂
 static Sound BuildAmbientSpaceBGM() {
     const int sampleRate = 44100;
     const int durationSec = 8;
@@ -122,11 +125,159 @@ static Sound BuildAmbientSpaceBGM() {
     return snd;
 }
 
+// 戰鬥專用：12.8 秒（150 BPM、8 小節）深空高速合成戰鬥配樂
+static Sound BuildBattleBGM() {
+    const int sampleRate = 44100;
+    const double totalDur = 12.8; // 8 bars * 4 beats * 0.4s
+    const int frameCount = static_cast<int>(sampleRate * totalDur);
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+
+    // 8 小節 A 小調進行：Am - Am - F - G - Am - F - Dm - E
+    const double bassRoots[8] = { 55.00, 55.00, 43.65, 49.00, 55.00, 43.65, 73.42, 41.20 };
+    const double arpChords[8][4] = {
+        { 220.00, 261.63, 329.63, 440.00 }, // Am
+        { 220.00, 261.63, 329.63, 392.00 }, // Am7
+        { 174.61, 220.00, 261.63, 349.23 }, // F
+        { 196.00, 246.94, 293.66, 392.00 }, // G
+        { 220.00, 261.63, 329.63, 440.00 }, // Am
+        { 174.61, 220.00, 261.63, 329.63 }, // Fmaj7
+        { 146.83, 174.61, 220.00, 293.66 }, // Dm
+        { 164.81, 207.65, 246.94, 329.63 }  // E
+    };
+    const int arpPattern[16] = { 0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 3, 1, 2, 3, 2, 1 };
+
+    // 主旋律動機（每小節 4 拍，高音區點綴）
+    const double leadNotes[8][4] = {
+        { 440.00, 523.25, 659.25, 587.33 },
+        { 523.25, 493.88, 440.00, 392.00 },
+        { 349.23, 440.00, 523.25, 440.00 },
+        { 392.00, 493.88, 587.33, 493.88 },
+        { 440.00, 659.25, 587.33, 523.25 },
+        { 523.25, 440.00, 349.23, 440.00 },
+        { 587.33, 523.25, 440.00, 349.23 },
+        { 329.63, 415.30, 493.88, 659.25 }
+    };
+
+    const double twoPi = 2.0 * static_cast<double>(PI);
+    double bassPhase = 0.0;
+    double arpPhase = 0.0;
+    double leadPhase = 0.0;
+    double padPhase1 = 0.0;
+    double padPhase2 = 0.0;
+    double kickPhase = 0.0;
+    uint32_t rng = 0x51A7BEEFu;
+    int prevBeat = -1;
+
+    for (int i = 0; i < frameCount; ++i) {
+        double t = static_cast<double>(i) / static_cast<double>(sampleRate);
+        int bar = static_cast<int>(t / 1.6);
+        if (bar > 7) bar = 7;
+
+        double beatF = t / 0.4;
+        int beat = static_cast<int>(beatF);
+        int beatInBar = beat % 4;
+        double beatPos = (beatF - static_cast<double>(beat)) * 0.4; // 0 ~ 0.4s
+
+        double stepF = t / 0.1; // 16th note = 0.1s
+        int step = static_cast<int>(stepF);
+        int stepInBar = step % 16;
+        double stepPos = (stepF - static_cast<double>(step)) * 0.1; // 0 ~ 0.1s
+
+        if (beat != prevBeat) {
+            kickPhase = 0.0;
+            prevBeat = beat;
+        }
+
+        // 1. 紮實四拍底鼓（Kick）
+        double kickFreq = 44.0 + 105.0 * std::exp(-38.0 * beatPos);
+        kickPhase += kickFreq / static_cast<double>(sampleRate);
+        double kickEnv = std::exp(-13.5 * beatPos);
+        double kick = std::sin(twoPi * kickPhase) * kickEnv * 0.42;
+
+        // 2. 雜訊（供軍鼓與 16 分鈸使用）
+        rng = rng * 1664525u + 1013904223u;
+        double noise = (static_cast<double>((rng >> 16) & 0xFFFF) / 32767.5) - 1.0;
+
+        // 反拍軍鼓（第 2、4 拍）
+        double snare = 0.0;
+        if (beatInBar == 1 || beatInBar == 3) {
+            double snareEnv = std::exp(-22.0 * beatPos);
+            double snareBody = std::sin(twoPi * 185.0 * beatPos) * std::exp(-30.0 * beatPos);
+            snare = (noise * 0.24 * snareEnv) + (snareBody * 0.16);
+        }
+
+        // 16 分推進小鈸（Hi-hat）
+        double hatAccent = (stepInBar % 4 == 2) ? 0.11 : ((stepInBar % 2 == 1) ? 0.055 : 0.025);
+        double hat = noise * hatAccent * std::exp(-58.0 * stepPos);
+
+        // 3. 16 分音符律動合成貝斯（偶爾跳八度增加推進感）
+        double bassFreq = bassRoots[bar] * ((stepInBar % 4 == 2 || stepInBar % 4 == 3) ? 2.0 : 1.0);
+        bassPhase += bassFreq / static_cast<double>(sampleRate);
+        if (bassPhase >= 1.0) bassPhase -= 1.0;
+        double bassWave = 0.62 * std::sin(twoPi * bassPhase)
+            + 0.28 * std::sin(twoPi * 2.0 * bassPhase)
+            + 0.14 * std::sin(twoPi * 3.0 * bassPhase);
+        double bassEnv = (stepPos < 0.006 ? stepPos / 0.006 : 1.0) * std::exp(-15.0 * stepPos);
+        double bass = bassWave * bassEnv * 0.30;
+
+        // 4. 高速科幻琶音（Arpeggio）
+        double arpFreq = arpChords[bar][arpPattern[stepInBar]];
+        arpPhase += arpFreq / static_cast<double>(sampleRate);
+        if (arpPhase >= 1.0) arpPhase -= 1.0;
+        double arpTri = 1.0 - 4.0 * std::fabs(arpPhase - 0.5);
+        double arpWave = 0.65 * arpTri + 0.35 * std::sin(twoPi * arpPhase);
+        double arpEnv = (stepPos < 0.005 ? stepPos / 0.005 : 1.0) * std::exp(-18.0 * stepPos);
+        double arp = arpWave * arpEnv * 0.16;
+
+        // 5. 後半段（第 4~7 小節）加入熱血主旋律線
+        double lead = 0.0;
+        if (bar >= 4) {
+            double leadFreq = leadNotes[bar][beatInBar];
+            leadPhase += leadFreq / static_cast<double>(sampleRate);
+            if (leadPhase >= 1.0) leadPhase -= 1.0;
+            double leadWave = 0.55 * std::sin(twoPi * leadPhase)
+                + 0.25 * (1.0 - 4.0 * std::fabs(leadPhase - 0.5))
+                + 0.15 * std::sin(twoPi * 2.0 * leadPhase);
+            double leadEnv = (beatPos < 0.015 ? beatPos / 0.015 : 1.0) * std::exp(-4.2 * beatPos);
+            lead = leadWave * leadEnv * 0.16;
+        }
+
+        // 6. 背景和弦鋪底增加厚度
+        padPhase1 += arpChords[bar][0] * 0.5 / static_cast<double>(sampleRate);
+        padPhase2 += arpChords[bar][2] * 0.5 / static_cast<double>(sampleRate);
+        if (padPhase1 >= 1.0) padPhase1 -= 1.0;
+        if (padPhase2 >= 1.0) padPhase2 -= 1.0;
+        double pad = (std::sin(twoPi * padPhase1) + 0.7 * std::sin(twoPi * padPhase2)) * 0.065;
+
+        double mixed = (kick + snare + hat + bass + arp + lead + pad) * 0.72;
+
+        // 頭尾極短平滑淡入淡出，保證無縫循環零爆音
+        if (t < 0.012) mixed *= (t / 0.012);
+        else if (t > totalDur - 0.012) mixed *= ((totalDur - t) / 0.012);
+
+        if (mixed > 1.0) mixed = 1.0;
+        if (mixed < -1.0) mixed = -1.0;
+        samples[i] = static_cast<int16_t>(mixed * 32000.0);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
 static void ApplyAudioVolumes(const SynthAudio& audio, const GameSettings& settings) {
     if (!audio.ready) return;
 
     SetMasterVolume(settings.muted ? 0.0f : settings.masterVolume);
-    SetSoundVolume(audio.bgm, settings.musicVolume * 0.65f);
+    SetSoundVolume(audio.bgmMenu, settings.musicVolume * 0.65f);
+    SetSoundVolume(audio.bgmBattle, settings.musicVolume * 0.55f);
 
     float sv = settings.sfxVolume;
     SetSoundVolume(audio.sfxUiClick, sv);
@@ -142,6 +293,30 @@ static void ApplyAudioVolumes(const SynthAudio& audio, const GameSettings& setti
     SetSoundVolume(audio.sfxAlert, sv);
 }
 
+static void UpdateMusicTrack(SynthAudio& audio, bool wantBattleTrack) {
+    if (!audio.ready) return;
+
+    if (wantBattleTrack != audio.inBattleMusic) {
+        audio.inBattleMusic = wantBattleTrack;
+        if (wantBattleTrack) {
+            StopSound(audio.bgmMenu);
+            PlaySound(audio.bgmBattle);
+        }
+        else {
+            StopSound(audio.bgmBattle);
+            PlaySound(audio.bgmMenu);
+        }
+        return;
+    }
+
+    if (audio.inBattleMusic) {
+        if (!IsSoundPlaying(audio.bgmBattle)) PlaySound(audio.bgmBattle);
+    }
+    else {
+        if (!IsSoundPlaying(audio.bgmMenu)) PlaySound(audio.bgmMenu);
+    }
+}
+
 static void InitSynthAudio(SynthAudio& audio, const GameSettings& settings) {
     InitAudioDevice();
     if (!IsAudioDeviceReady()) {
@@ -150,7 +325,9 @@ static void InitSynthAudio(SynthAudio& audio, const GameSettings& settings) {
     }
 
     audio.ready = true;
-    audio.bgm = BuildAmbientSpaceBGM();
+    audio.inBattleMusic = false;
+    audio.bgmMenu = BuildAmbientSpaceBGM();
+    audio.bgmBattle = BuildBattleBGM();
     audio.sfxUiClick = BuildToneSound(0.055f, 760.0f, 1120.0f, 2, 0.00f, 0.22f);
     audio.sfxShoot = BuildToneSound(0.055f, 880.0f, 340.0f, 2, 0.04f, 0.14f);
     audio.sfxDash = BuildToneSound(0.15f, 600.0f, 180.0f, 0, 0.40f, 0.25f);
@@ -164,7 +341,7 @@ static void InitSynthAudio(SynthAudio& audio, const GameSettings& settings) {
     audio.sfxAlert = BuildToneSound(0.40f, 440.0f, 660.0f, 1, 0.10f, 0.28f);
 
     ApplyAudioVolumes(audio, settings);
-    PlaySound(audio.bgm);
+    PlaySound(audio.bgmMenu);
 }
 
 static void PlaySfx(const SynthAudio& audio, const GameSettings& settings, Sound snd) {
@@ -175,7 +352,8 @@ static void PlaySfx(const SynthAudio& audio, const GameSettings& settings, Sound
 
 static void UnloadSynthAudio(SynthAudio& audio) {
     if (!audio.ready) return;
-    UnloadSound(audio.bgm);
+    UnloadSound(audio.bgmMenu);
+    UnloadSound(audio.bgmBattle);
     UnloadSound(audio.sfxUiClick);
     UnloadSound(audio.sfxShoot);
     UnloadSound(audio.sfxDash);
@@ -731,7 +909,7 @@ static const char* GetKeyBindingLabel(int index) {
     case 18: return "Sandbox: Spawn Guard";
     case 19: return "Spawn Boss / Phase 2";
     case 20: return "Full Heal (SB) / Guard";
-    case 21: return "Spawn All 4 Pickups";
+    case 21: return "Spawn All 4 Drops";
     case 22: return "Instant Full Ult Energy";
     case 23: return "Sandbox: Clear Arena";
     default: return "Action";
@@ -812,9 +990,9 @@ static void DrawDebugHitboxes(const Player& player, bool hidePlayer,
 static void DrawDebugTelemetryPanel(const std::vector<Bullet>& bullets,
     const std::vector<Enemy>& enemies,
     const std::vector<Particle>& particles,
-    const KeyBindings& keys, bool godMode) {
+    const KeyBindings& keys) {
     int px = SCREEN_WIDTH - 235;
-    int py = godMode ? 124 : 96;
+    int py = 58;
     DrawTechPanel(px, py, 215, 114, Fade(Color{ 10, 15, 28, 255 }, 0.84f), GREEN);
     DrawGameText(TextFormat("TELEMETRY [%s]", GetInputDisplayName(keys.debug)), px + 10, py + 8, 13, GREEN);
     DrawGameText(TextFormat("FPS: %d  (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f),
@@ -831,8 +1009,12 @@ struct ArenaManager {
     float summonTimer = 0.0f;
     bool phase2Announced = false;
     int nextBossDropHp = 0;
+
+    // 階段橫幅動畫狀態
     float bannerTimer = 0.0f;
+    float bannerMaxTime = 2.6f;
     const char* bannerText = nullptr;
+    const char* bannerSubText = nullptr;
     Color bannerColor = WHITE;
 
     float elapsedTime = 0.0f;
@@ -850,6 +1032,15 @@ struct ArenaManager {
     float bossShockwaveRadius = 0.0f;
     bool bossShockwaveHitPlayer = false;
 };
+
+static void SetArenaBanner(ArenaManager& arena, const char* title, const char* sub,
+    Color color, float duration) {
+    arena.bannerText = title;
+    arena.bannerSubText = sub;
+    arena.bannerColor = color;
+    arena.bannerTimer = duration;
+    arena.bannerMaxTime = duration;
+}
 
 static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& bullets,
     std::vector<Enemy>& enemies, std::vector<Pickup>& pickups,
@@ -882,15 +1073,11 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
 
     if (sandboxMode) {
         RefillUltimateForTest(ult);
-        arena.bannerTimer = 2.6f;
-        arena.bannerText = "DEMO SANDBOX - USE SHOWCASE KEYS";
-        arena.bannerColor = GOLD;
+        SetArenaBanner(arena, "DEMO SANDBOX", "TESTING & SHOWCASE ARENA", GOLD, 2.6f);
     }
     else {
         SpawnBoss(enemies);
-        arena.bannerTimer = 2.2f;
-        arena.bannerText = "BOSS BATTLE - PHASE 1";
-        arena.bannerColor = SKYBLUE;
+        SetArenaBanner(arena, "BOSS BATTLE - PHASE 1", "ENGAGE THE APEX CORE", SKYBLUE, 2.6f);
     }
 }
 
@@ -944,9 +1131,10 @@ static void TriggerShieldBreakBlast(Vector2 origin, std::vector<Bullet>& bullets
 static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     std::vector<Pickup>& pickups, std::vector<Particle>& particles,
     ScreenShake& shake, const SynthAudio& audio, const GameSettings& settings,
-    bool sandboxMode, float dt) {
+    bool sandboxMode, float arenaDt, float realDt) {
     if (arena.bannerTimer > 0.0f) {
-        arena.bannerTimer -= dt;
+        arena.bannerTimer -= realDt;
+        if (arena.bannerTimer < 0.0f) arena.bannerTimer = 0.0f;
     }
 
     if (arena.bossDying || arena.playerDying) return;
@@ -956,9 +1144,7 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
 
     if (boss->bossPhase == 2 && !arena.phase2Announced) {
         arena.phase2Announced = true;
-        arena.bannerText = "BOSS PHASE 2: OVERDRIVE!";
-        arena.bannerColor = RED;
-        arena.bannerTimer = 2.5f;
+        SetArenaBanner(arena, "BOSS PHASE 2: OVERDRIVE!", "WARNING: HIGH-INTENSITY BARRAGE", RED, 2.8f);
         arena.summonTimer = 2.2f;
         SpawnParticles(particles, boss->pos, 50, 140.0f, 440.0f, 4.0f, 8.0f, 0.45f, 0.85f, RED);
         SpawnParticles(particles, boss->pos, 26, 100.0f, 340.0f, 3.0f, 6.5f, 0.35f, 0.70f, GOLD);
@@ -978,7 +1164,7 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     }
 
     float hpRatio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
-    arena.summonTimer -= dt;
+    arena.summonTimer -= arenaDt;
     if (arena.summonTimer <= 0.0f) {
         if (CountActiveMinions(enemies) < 5) {
             int activeGuards = CountActiveGuards(enemies);
@@ -1012,98 +1198,163 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     }
 }
 
+// 強化版階段橫幅（展開飾帶＋雙層發光線＋放大主副標題＋平滑淡入淡出）
+static void DrawStageBanner(const ArenaManager& arena) {
+    if (arena.bannerTimer <= 0.0f || arena.bannerText == nullptr) return;
+
+    float elapsed = arena.bannerMaxTime - arena.bannerTimer;
+    float fadeIn = (elapsed < 0.25f) ? (elapsed / 0.25f) : 1.0f;
+    float fadeOut = (arena.bannerTimer < 0.50f) ? (arena.bannerTimer / 0.50f) : 1.0f;
+    float alpha = std::min(fadeIn, fadeOut);
+    if (alpha < 0.0f) alpha = 0.0f;
+
+    float expand = (elapsed < 0.28f) ? (elapsed / 0.28f) : 1.0f;
+    expand = 1.0f - (1.0f - expand) * (1.0f - expand); // ease-out
+
+    const float bandY = 232.0f;
+    const float bandH = 104.0f;
+    const float centerX = SCREEN_WIDTH * 0.5f;
+    const float halfLineW = (SCREEN_WIDTH * 0.42f) * expand;
+
+    // 深空科技感半透明橫幅底帶
+    DrawRectangle(0, static_cast<int>(bandY), SCREEN_WIDTH, static_cast<int>(bandH),
+        Fade(Color{ 6, 10, 24, 255 }, 0.72f * alpha));
+
+    // 上下中央往兩側展開的發光飾線
+    DrawLineEx({ centerX - halfLineW, bandY }, { centerX + halfLineW, bandY },
+        3.0f, Fade(arena.bannerColor, 0.92f * alpha));
+    DrawLineEx({ centerX - halfLineW, bandY + bandH }, { centerX + halfLineW, bandY + bandH },
+        3.0f, Fade(arena.bannerColor, 0.92f * alpha));
+
+    // 兩側菱形能量節點
+    if (expand > 0.3f) {
+        DrawCircleV({ centerX - halfLineW, bandY }, 4.0f, Fade(WHITE, alpha));
+        DrawCircleV({ centerX + halfLineW, bandY }, 4.0f, Fade(WHITE, alpha));
+        DrawCircleV({ centerX - halfLineW, bandY + bandH }, 4.0f, Fade(WHITE, alpha));
+        DrawCircleV({ centerX + halfLineW, bandY + bandH }, 4.0f, Fade(WHITE, alpha));
+    }
+
+    // 放大主標題（48px，含發光陰影）
+    const int titleSize = 48;
+    int titleW = MeasureGameText(arena.bannerText, titleSize);
+    int tx = (SCREEN_WIDTH - titleW) / 2;
+    int ty = static_cast<int>(bandY + 14.0f);
+    DrawGameText(arena.bannerText, tx + 3, ty + 3, titleSize, Fade(BLACK, 0.75f * alpha));
+    DrawGameText(arena.bannerText, tx, ty, titleSize, Fade(arena.bannerColor, alpha));
+
+    // 副標題
+    if (arena.bannerSubText != nullptr) {
+        const int subSize = 18;
+        int subW = MeasureGameText(arena.bannerSubText, subSize);
+        DrawGameText(arena.bannerSubText, (SCREEN_WIDTH - subW) / 2,
+            static_cast<int>(bandY + 70.0f), subSize, Fade(WHITE, 0.88f * alpha));
+    }
+}
+
+static void DrawCenteredBarText(const char* text, int barX, int barY, int barW, int barH,
+    int fontSize, Color color, bool shadow = false) {
+    int tw = MeasureGameText(text, fontSize);
+    int tx = barX + (barW - tw) / 2;
+    int ty = barY + (barH - fontSize) / 2;
+    if (shadow) {
+        DrawGameText(text, tx + 1, ty + 1, fontSize, Fade(BLACK, 0.8f));
+    }
+    DrawGameText(text, tx, ty, fontSize, color);
+}
+
 static void DrawHUD(const Player& player, const ArenaManager& arena,
     const std::vector<Enemy>& enemies, int score,
     const GameSettings& settings, bool sandboxMode,
     bool godMode, bool showDebug) {
     const KeyBindings& k = settings.keys;
 
-    DrawRectangle(20, 20, 220, 20, DARKGRAY);
+    // 左上角狀態條（全部文字置中，SHIELD 與 DASH 簡化名稱）
+    const int barX = 20;
+    const int barW = 220;
+
+    // 1. 血條
+    const int hpY = 20;
+    const int hpH = 22;
+    DrawRectangle(barX, hpY, barW, hpH, DARKGRAY);
     float hpRatio = static_cast<float>(player.hp) / static_cast<float>(player.maxHp);
-    DrawRectangle(20, 20, static_cast<int>(220 * hpRatio), 20, GREEN);
-    DrawRectangleLines(20, 20, 220, 20, WHITE);
-    DrawGameText(TextFormat("HP %d/%d", player.hp, player.maxHp), 28, 22, 15, BLACK);
+    DrawRectangle(barX, hpY, static_cast<int>(barW * hpRatio), hpH, GREEN);
+    DrawRectangleLines(barX, hpY, barW, hpH, WHITE);
+    DrawCenteredBarText(TextFormat("HP %d / %d", player.hp, player.maxHp),
+        barX, hpY, barW, hpH, 15, (hpRatio > 0.35f) ? BLACK : WHITE, hpRatio <= 0.35f);
 
-    DrawRectangle(20, 48, 220, 16, DARKGRAY);
+    // 2. 護盾條（只顯示 SHIELD）
+    const int shY = 48;
+    const int shH = 18;
+    DrawRectangle(barX, shY, barW, shH, DARKGRAY);
     if (player.shieldLayers > 0) {
-        DrawRectangle(20, 48, 220, 16, Color{ 90, 225, 255, 255 });
+        DrawRectangle(barX, shY, barW, shH, Color{ 90, 225, 255, 255 });
     }
-    DrawRectangleLines(20, 48, 220, 16, WHITE);
-    DrawGameText(player.shieldLayers > 0 ? "SHIELD: ACTIVE" : "SHIELD: BROKEN",
-        28, 49, 12, player.shieldLayers > 0 ? BLACK : LIGHTGRAY);
+    DrawRectangleLines(barX, shY, barW, shH, WHITE);
+    DrawCenteredBarText("SHIELD", barX, shY, barW, shH, 13,
+        (player.shieldLayers > 0) ? BLACK : LIGHTGRAY);
 
+    // 3. Dash 冷卻條（只顯示 DASH）
+    const int dsY = 72;
+    const int dsH = 18;
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
     if (dashReady < 0.0f) dashReady = 0.0f;
     if (dashReady > 1.0f) dashReady = 1.0f;
-    DrawRectangle(20, 72, 220, 14, DARKGRAY);
-    DrawRectangle(20, 72, static_cast<int>(220 * dashReady), 14, (dashReady >= 1.0f) ? YELLOW : ORANGE);
-    DrawRectangleLines(20, 72, 220, 14, WHITE);
-    DrawGameText((dashReady >= 1.0f)
-        ? TextFormat("DASH READY [%s]", GetInputDisplayName(k.dash))
-        : "DASH RECHARGING...",
-        28, 72, 12, BLACK);
+    DrawRectangle(barX, dsY, barW, dsH, DARKGRAY);
+    DrawRectangle(barX, dsY, static_cast<int>(barW * dashReady), dsH,
+        (dashReady >= 1.0f) ? YELLOW : ORANGE);
+    DrawRectangleLines(barX, dsY, barW, dsH, WHITE);
+    DrawCenteredBarText("DASH", barX, dsY, barW, dsH, 13,
+        (dashReady >= 1.0f) ? BLACK : WHITE, dashReady < 1.0f);
 
-    int buffY = 94;
+    // 4. 限時道具 Buff 條（同步置中）
+    int buffY = 98;
     if (player.twinShotTimer > 0.0f) {
         float r = player.twinShotTimer / PICKUP_BUFF_DURATION;
-        DrawRectangle(20, buffY, 220, 15, DARKGRAY);
-        DrawRectangle(20, buffY, static_cast<int>(220 * r), 15, GOLD);
-        DrawRectangleLines(20, buffY, 220, 15, WHITE);
-        DrawGameText(TextFormat("TWIN BARREL  %.1fs", player.twinShotTimer), 28, buffY + 1, 12, BLACK);
-        buffY += 20;
+        DrawRectangle(barX, buffY, barW, 17, DARKGRAY);
+        DrawRectangle(barX, buffY, static_cast<int>(barW * r), 17, GOLD);
+        DrawRectangleLines(barX, buffY, barW, 17, WHITE);
+        DrawCenteredBarText(TextFormat("TWIN BARREL  %.1fs", player.twinShotTimer),
+            barX, buffY, barW, 17, 12, (r > 0.4f) ? BLACK : WHITE, r <= 0.4f);
+        buffY += 22;
     }
     if (player.rapidFireTimer > 0.0f) {
         float r = player.rapidFireTimer / PICKUP_BUFF_DURATION;
-        DrawRectangle(20, buffY, 220, 15, DARKGRAY);
-        DrawRectangle(20, buffY, static_cast<int>(220 * r), 15, ORANGE);
-        DrawRectangleLines(20, buffY, 220, 15, WHITE);
-        DrawGameText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer), 28, buffY + 1, 12, BLACK);
+        DrawRectangle(barX, buffY, barW, 17, DARKGRAY);
+        DrawRectangle(barX, buffY, static_cast<int>(barW * r), 17, ORANGE);
+        DrawRectangleLines(barX, buffY, barW, 17, WHITE);
+        DrawCenteredBarText(TextFormat("RAPID FIRE   %.1fs", player.rapidFireTimer),
+            barX, buffY, barW, 17, 12, (r > 0.4f) ? BLACK : WHITE, r <= 0.4f);
     }
 
-    DrawGameText(TextFormat("SCORE: %d", score), SCREEN_WIDTH - 235, 20, 24, WHITE);
-    if (sandboxMode) {
-        DrawGameText("SPACE: DEMO SANDBOX", SCREEN_WIDTH - 235, 50, 15, GOLD);
-    }
-    else {
-        DrawGameText(settings.magnetAssist ? "MODE: EASY (MAGNET ON)" : "MODE: NORMAL",
-            SCREEN_WIDTH - 235, 50, 15, settings.magnetAssist ? SKYBLUE : LIGHTGRAY);
-    }
-    DrawGameText(TextFormat("[%s] AUDIO: %s", GetInputDisplayName(k.mute),
-        settings.muted ? "MUTED" : "ON"),
-        SCREEN_WIDTH - 235, 70, 13, settings.muted ? GRAY : GREEN);
+    // 右上角（精簡為只顯示 SCORE，與右側邊界對齊）
+    const char* scoreStr = TextFormat("SCORE: %d", score);
+    int scoreW = MeasureGameText(scoreStr, 26);
+    DrawGameText(scoreStr, SCREEN_WIDTH - scoreW - 22, 18, 26, WHITE);
 
-    if (godMode) {
-        DrawRectangle(SCREEN_WIDTH - 235, 90, 215, 24, Fade(GOLD, 0.22f));
-        DrawRectangleLines(SCREEN_WIDTH - 235, 90, 215, 24, GOLD);
-        DrawGameText(TextFormat("GOD MODE [%s]: ON", GetInputDisplayName(k.demoGodMode)),
-            SCREEN_WIDTH - 222, 94, 15, GOLD);
-    }
-
+    // Boss 頂部大血條
     const Enemy* boss = FindActiveBoss(enemies);
     if (boss != nullptr) {
-        int barW = 540;
-        int barH = 22;
-        int bx = (SCREEN_WIDTH - barW) / 2;
+        int barW_b = 540;
+        int barH_b = 22;
+        int bx = (SCREEN_WIDTH - barW_b) / 2;
         int by = 14;
         float ratio = static_cast<float>(boss->hp) / static_cast<float>(boss->maxHp);
         bool phase2 = (boss->bossPhase == 2);
 
-        DrawRectangle(bx, by, barW, barH, DARKGRAY);
-        DrawRectangle(bx, by, static_cast<int>(barW * ratio), barH, phase2 ? RED : MAGENTA);
-        DrawLine(bx + barW / 2, by, bx + barW / 2, by + barH, YELLOW);
-        DrawRectangleLines(bx, by, barW, barH, WHITE);
+        DrawRectangle(bx, by, barW_b, barH_b, DARKGRAY);
+        DrawRectangle(bx, by, static_cast<int>(barW_b * ratio), barH_b, phase2 ? RED : MAGENTA);
+        DrawLine(bx + barW_b / 2, by, bx + barW_b / 2, by + barH_b, YELLOW);
+        DrawRectangleLines(bx, by, barW_b, barH_b, WHITE);
 
         const char* bossLabel = TextFormat(phase2 ? "APEX CORE [PHASE 2]  %d / %d" : "APEX CORE [PHASE 1]  %d / %d",
             boss->hp, boss->maxHp);
         DrawGameText(bossLabel, bx + 12, by + 3, 15, WHITE);
     }
 
-    if (arena.bannerTimer > 0.0f && arena.bannerText != nullptr) {
-        int fontSize = 34;
-        int textW = MeasureGameText(arena.bannerText, fontSize);
-        DrawGameText(arena.bannerText, (SCREEN_WIDTH - textW) / 2, 265, fontSize, Fade(arena.bannerColor, 0.92f));
-    }
+    // 階段切換大型橫幅
+    DrawStageBanner(arena);
 
+    // 展示快捷鍵清單
     if (sandboxMode) {
         int panelX = 16;
         int panelY = SCREEN_HEIGHT - 224;
@@ -1144,22 +1395,22 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
 }
 
 // ============================================================
-// 6. 主選單、三頁式設定畫面（含捲動按鍵設定與放大捲動 HOW TO PLAY）
+// 6. 主選單、三頁式設定畫面與結算畫面
 // ============================================================
-static int DrawMainMenuUI(const GameSettings& settings) {
+static int DrawMainMenuUI() {
     const char* title = "PHANTOM DASH";
     int titleW = MeasureGameText(title, 62);
-    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 108, 62, Fade(BLUE, 0.55f));
-    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2, 104, 62, Color{ 115, 225, 255, 255 });
+    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2 + 4, 118, 62, Fade(BLUE, 0.55f));
+    DrawGameText(title, (SCREEN_WIDTH - titleW) / 2, 114, 62, Color{ 115, 225, 255, 255 });
 
     const char* sub = "DEEP SPACE BULLET-HELL BOSS ARENA";
     int subW = MeasureGameText(sub, 20);
-    DrawGameText(sub, (SCREEN_WIDTH - subW) / 2, 174, 20, LIGHTGRAY);
+    DrawGameText(sub, (SCREEN_WIDTH - subW) / 2, 184, 20, LIGHTGRAY);
 
     int cardW = 420;
     int cardH = 345;
     int cardX = (SCREEN_WIDTH - cardW) / 2;
-    int cardY = 232;
+    int cardY = 248;
     DrawTechPanel(cardX, cardY, cardW, cardH, Fade(Color{ 10, 15, 30, 255 }, 0.84f), SKYBLUE);
 
     int action = 0;
@@ -1171,12 +1422,6 @@ static int DrawMainMenuUI(const GameSettings& settings) {
     if (DrawTechButton({ btnX, static_cast<float>(cardY + 108), btnW, btnH }, "DEMO SANDBOX", 22, GOLD))    action = 2;
     if (DrawTechButton({ btnX, static_cast<float>(cardY + 182), btnW, btnH }, "SETTINGS", 22, GREEN))   action = 3;
     if (DrawTechButton({ btnX, static_cast<float>(cardY + 256), btnW, btnH }, "EXIT GAME", 22, RED))     action = 4;
-
-    const char* footer = TextFormat("MODE: %s   |   AUDIO: %s   |   View Controls in SETTINGS",
-        settings.magnetAssist ? "EASY (MAGNET)" : "NORMAL",
-        settings.muted ? "MUTED" : "ON");
-    int fw = MeasureGameText(footer, 15);
-    DrawGameText(footer, (SCREEN_WIDTH - fw) / 2, 620, 15, GRAY);
 
     return action;
 }
@@ -1622,9 +1867,10 @@ static int DrawEndScreenCardUI(bool victory, int score, const ArenaManager& aren
 
     DrawTechPanel(cx, cy, cw, ch, Fade(Color{ 12, 16, 30, 255 }, 0.94f), theme);
 
-    const char* heading = victory ? "VICTORY - CORE DESTROYED" : "MISSION FAILED";
-    int hw = MeasureGameText(heading, 32);
-    DrawGameText(heading, (SCREEN_WIDTH - hw) / 2, cy + 26, 32, theme);
+    const char* heading = victory ? "VICTORY" : "MISSION FAILED";
+    int headSize = victory ? 42 : 34;
+    int hw = MeasureGameText(heading, headSize);
+    DrawGameText(heading, (SCREEN_WIDTH - hw) / 2, cy + (victory ? 20 : 25), headSize, theme);
 
     DrawLine(cx + 35, cy + 74, cx + cw - 35, cy + 74, Fade(theme, 0.45f));
 
@@ -1685,9 +1931,11 @@ int main() {
         float dt = GetFrameTime();
         bool suppressSettingsClick = false;
 
-        if (audio.ready && !IsSoundPlaying(audio.bgm)) {
-            PlaySound(audio.bgm);
-        }
+        // 依目前狀態自動切換主選單環境配樂 / 戰鬥高速配樂
+        bool wantBattleBgm = (state == GameState::PLAYING) ||
+            (state == GameState::PAUSED) ||
+            (state == GameState::SETTINGS && settingsReturnState == GameState::PAUSED);
+        UpdateMusicTrack(audio, wantBattleBgm);
 
         bool muteIsMouse = (settings.keys.mute >= INPUT_MOUSE_BASE);
         if (rebindingIndex == -1 && state != GameState::SETTINGS &&
@@ -1952,7 +2200,7 @@ int main() {
                     PlaySfx(audio, settings, audio.sfxPickup);
                 }
 
-                UpdateArena(arena, enemies, pickups, particles, shake, audio, settings, sandboxMode, arenaDt);
+                UpdateArena(arena, enemies, pickups, particles, shake, audio, settings, sandboxMode, arenaDt, dt);
 
                 Enemy* activeBoss = FindActiveBoss(enemies);
                 if (activeBoss != nullptr && activeBoss->phase2ShockwavePending) {
@@ -2170,7 +2418,7 @@ int main() {
         DrawSpaceBackground(spaceBg);
 
         if (state == GameState::MENU) {
-            int menuAction = DrawMainMenuUI(settings);
+            int menuAction = DrawMainMenuUI();
             if (menuAction == 1) {
                 PlaySfx(audio, settings, audio.sfxUiClick);
                 sandboxMode = false;
@@ -2241,7 +2489,7 @@ int main() {
             DrawUltimateWheel(ult);
 
             if (showDebug) {
-                DrawDebugTelemetryPanel(bullets, enemies, particles, settings.keys, godMode);
+                DrawDebugTelemetryPanel(bullets, enemies, particles, settings.keys);
             }
 
             if (state == GameState::PLAYING) {
