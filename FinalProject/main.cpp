@@ -29,6 +29,10 @@ struct SynthAudio {
     Sound sfxPickup{};
     Sound sfxUltimate{};
     Sound sfxAlert{};
+    Sound sfxChronoTick{};
+    Sound sfxChronoTock{};
+    Sound sfxShockwave{};
+    Sound sfxLaserLoop{};
 };
 
 static Sound BuildToneSound(float durationSec, float startFreq, float endFreq,
@@ -69,6 +73,155 @@ static Sound BuildToneSound(float durationSec, float startFreq, float endFreq,
         if (amp > 1.0f) amp = 1.0f;
         if (amp < -1.0f) amp = -1.0f;
         samples[i] = static_cast<int16_t>(amp * 32000.0f);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// 大招 1（Chrono Aegis）專用：量子計時器（極簡科幻電子拍）
+static Sound BuildClockTickSound(float baseFreq, float volume) {
+    const int sampleRate = 44100;
+    const float durationSec = 0.075f;
+    int frameCount = static_cast<int>(durationSec * sampleRate);
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+
+    for (int i = 0; i < frameCount; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float twoPi = 2.0f * PI;
+
+        float attack = (t < 0.002f) ? (t / 0.002f) : 1.0f;
+        float mainEnv = std::exp(-52.0f * t);
+        float overtoneEnv = std::exp(-110.0f * t);
+
+        float fm = 0.35f * std::sin(twoPi * baseFreq * 2.0f * t) * overtoneEnv;
+        float core = std::sin(twoPi * baseFreq * t + fm) * mainEnv;
+        float ping = std::sin(twoPi * baseFreq * 2.0f * t) * overtoneEnv * 0.25f;
+
+        float amp = (core * 0.85f + ping) * attack * volume;
+        if (amp > 1.0f) amp = 1.0f;
+        if (amp < -1.0f) amp = -1.0f;
+        samples[i] = static_cast<int16_t>(amp * 32000.0f);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// 大招 2（Nova Pulse）與 Boss 二階衝擊波專用：深沉擴散震波音效
+static Sound BuildShockwaveSound(float volume) {
+    const int sampleRate = 44100;
+    const float durationSec = 0.90f;
+    int frameCount = static_cast<int>(durationSec * sampleRate);
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+
+    double subPhase = 0.0;
+    double midPhase = 0.0;
+    double lpNoise = 0.0;
+    uint32_t rng = 0x7F4A7C15u;
+    const double twoPi = 2.0 * static_cast<double>(PI);
+
+    for (int i = 0; i < frameCount; ++i) {
+        double t = static_cast<double>(i) / static_cast<double>(sampleRate);
+        double normT = t / static_cast<double>(durationSec);
+
+        // 1. 深沉低頻震波下潛（190Hz -> 30Hz）
+        double subFreq = 30.0 + 160.0 * std::exp(-5.2 * t);
+        subPhase += subFreq / static_cast<double>(sampleRate);
+        double subEnv = (t < 0.012 ? t / 0.012 : 1.0) * std::exp(-2.8 * t);
+        double subWave = (std::sin(twoPi * subPhase) * 0.78 + std::sin(twoPi * subPhase * 2.0) * 0.22) * subEnv;
+
+        // 2. 共振能量波掃頻（帶微幅顫動）
+        double midFreq = 75.0 + 460.0 * std::exp(-6.5 * t);
+        midPhase += midFreq / static_cast<double>(sampleRate);
+        double wobble = 0.72 + 0.28 * std::sin(twoPi * 22.0 * t);
+        double midEnv = (t < 0.010 ? t / 0.010 : 1.0) * std::exp(-3.9 * t);
+        double midWave = std::sin(twoPi * midPhase) * wobble * midEnv;
+
+        // 3. 低通氣流衝擊雜訊
+        rng = rng * 1664525u + 1013904223u;
+        double rawNoise = (static_cast<double>((rng >> 16) & 0xFFFF) / 32767.5) - 1.0;
+        lpNoise = lpNoise * 0.86 + rawNoise * 0.14;
+        double whooshEnv = (t < 0.04 ? t / 0.04 : 1.0) * std::exp(-3.1 * t);
+        double whoosh = lpNoise * whooshEnv * 1.4;
+
+        double amp = (subWave * 0.60 + midWave * 0.25 + whoosh * 0.35) * volume;
+        if (normT > 0.88) {
+            amp *= (1.0 - normT) / 0.12;
+        }
+        if (amp > 1.0) amp = 1.0;
+        if (amp < -1.0) amp = -1.0;
+        samples[i] = static_cast<int16_t>(amp * 32000.0);
+    }
+
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(frameCount);
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// 大招 4（Hyper Laser）專用：持續高壓電漿滋滋聲（無縫循環）
+static Sound BuildLaserSizzleSound(float volume) {
+    const int sampleRate = 44100;
+    const double durationSec = 0.60;
+    int frameCount = static_cast<int>(sampleRate * durationSec);
+    int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
+
+    double prevNoise = 0.0;
+    uint32_t rng = 0xA5A5C3C3u;
+    const double twoPi = 2.0 * static_cast<double>(PI);
+
+    for (int i = 0; i < frameCount; ++i) {
+        double t = static_cast<double>(i) / static_cast<double>(sampleRate);
+
+        // 1. 高通電流滋滋雜訊（含高頻微脈衝調變）
+        rng = rng * 1664525u + 1013904223u;
+        double rawNoise = (static_cast<double>((rng >> 16) & 0xFFFF) / 32767.5) - 1.0;
+        double hpNoise = (rawNoise - prevNoise) * 0.5;
+        prevNoise = rawNoise;
+
+        double crackleMod = 0.62 + 0.38 * std::sin(twoPi * 65.0 * t) * std::sin(twoPi * 15.0 * t);
+        double sizzle = hpNoise * crackleMod;
+
+        // 2. 電漿電流嗡鳴（110Hz / 220Hz / 330Hz）
+        double p110 = std::fmod(110.0 * t, 1.0);
+        double sawBuzz = (2.0 * p110 - 1.0) * 0.45
+            + std::sin(twoPi * 220.0 * t) * 0.35
+            + std::sin(twoPi * 330.0 * t) * 0.20;
+
+        // 3. 光束高頻嘶鳴
+        double beamWhine = std::sin(twoPi * 880.0 * t + 1.8 * std::sin(twoPi * 30.0 * t)) * 0.14;
+
+        double amp = (sizzle * 0.58 + sawBuzz * 0.30 + beamWhine) * volume;
+
+        if (t < 0.008) amp *= (t / 0.008);
+        else if (t > durationSec - 0.008) amp *= ((durationSec - t) / 0.008);
+
+        if (amp > 1.0) amp = 1.0;
+        if (amp < -1.0) amp = -1.0;
+        samples[i] = static_cast<int16_t>(amp * 32000.0);
     }
 
     Wave w{};
@@ -128,25 +281,23 @@ static Sound BuildAmbientSpaceBGM() {
 // 戰鬥專用：12.8 秒（150 BPM、8 小節）深空高速合成戰鬥配樂
 static Sound BuildBattleBGM() {
     const int sampleRate = 44100;
-    const double totalDur = 12.8; // 8 bars * 4 beats * 0.4s
+    const double totalDur = 12.8;
     const int frameCount = static_cast<int>(sampleRate * totalDur);
     int16_t* samples = static_cast<int16_t*>(MemAlloc(frameCount * sizeof(int16_t)));
 
-    // 8 小節 A 小調進行：Am - Am - F - G - Am - F - Dm - E
     const double bassRoots[8] = { 55.00, 55.00, 43.65, 49.00, 55.00, 43.65, 73.42, 41.20 };
     const double arpChords[8][4] = {
-        { 220.00, 261.63, 329.63, 440.00 }, // Am
-        { 220.00, 261.63, 329.63, 392.00 }, // Am7
-        { 174.61, 220.00, 261.63, 349.23 }, // F
-        { 196.00, 246.94, 293.66, 392.00 }, // G
-        { 220.00, 261.63, 329.63, 440.00 }, // Am
-        { 174.61, 220.00, 261.63, 329.63 }, // Fmaj7
-        { 146.83, 174.61, 220.00, 293.66 }, // Dm
-        { 164.81, 207.65, 246.94, 329.63 }  // E
+        { 220.00, 261.63, 329.63, 440.00 },
+        { 220.00, 261.63, 329.63, 392.00 },
+        { 174.61, 220.00, 261.63, 349.23 },
+        { 196.00, 246.94, 293.66, 392.00 },
+        { 220.00, 261.63, 329.63, 440.00 },
+        { 174.61, 220.00, 261.63, 329.63 },
+        { 146.83, 174.61, 220.00, 293.66 },
+        { 164.81, 207.65, 246.94, 329.63 }
     };
     const int arpPattern[16] = { 0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 3, 1, 2, 3, 2, 1 };
 
-    // 主旋律動機（每小節 4 拍，高音區點綴）
     const double leadNotes[8][4] = {
         { 440.00, 523.25, 659.25, 587.33 },
         { 523.25, 493.88, 440.00, 392.00 },
@@ -176,29 +327,26 @@ static Sound BuildBattleBGM() {
         double beatF = t / 0.4;
         int beat = static_cast<int>(beatF);
         int beatInBar = beat % 4;
-        double beatPos = (beatF - static_cast<double>(beat)) * 0.4; // 0 ~ 0.4s
+        double beatPos = (beatF - static_cast<double>(beat)) * 0.4;
 
-        double stepF = t / 0.1; // 16th note = 0.1s
+        double stepF = t / 0.1;
         int step = static_cast<int>(stepF);
         int stepInBar = step % 16;
-        double stepPos = (stepF - static_cast<double>(step)) * 0.1; // 0 ~ 0.1s
+        double stepPos = (stepF - static_cast<double>(step)) * 0.1;
 
         if (beat != prevBeat) {
             kickPhase = 0.0;
             prevBeat = beat;
         }
 
-        // 1. 紮實四拍底鼓（Kick）
         double kickFreq = 44.0 + 105.0 * std::exp(-38.0 * beatPos);
         kickPhase += kickFreq / static_cast<double>(sampleRate);
         double kickEnv = std::exp(-13.5 * beatPos);
         double kick = std::sin(twoPi * kickPhase) * kickEnv * 0.42;
 
-        // 2. 雜訊（供軍鼓與 16 分鈸使用）
         rng = rng * 1664525u + 1013904223u;
         double noise = (static_cast<double>((rng >> 16) & 0xFFFF) / 32767.5) - 1.0;
 
-        // 反拍軍鼓（第 2、4 拍）
         double snare = 0.0;
         if (beatInBar == 1 || beatInBar == 3) {
             double snareEnv = std::exp(-22.0 * beatPos);
@@ -206,11 +354,9 @@ static Sound BuildBattleBGM() {
             snare = (noise * 0.24 * snareEnv) + (snareBody * 0.16);
         }
 
-        // 16 分推進小鈸（Hi-hat）
         double hatAccent = (stepInBar % 4 == 2) ? 0.11 : ((stepInBar % 2 == 1) ? 0.055 : 0.025);
         double hat = noise * hatAccent * std::exp(-58.0 * stepPos);
 
-        // 3. 16 分音符律動合成貝斯（偶爾跳八度增加推進感）
         double bassFreq = bassRoots[bar] * ((stepInBar % 4 == 2 || stepInBar % 4 == 3) ? 2.0 : 1.0);
         bassPhase += bassFreq / static_cast<double>(sampleRate);
         if (bassPhase >= 1.0) bassPhase -= 1.0;
@@ -220,7 +366,6 @@ static Sound BuildBattleBGM() {
         double bassEnv = (stepPos < 0.006 ? stepPos / 0.006 : 1.0) * std::exp(-15.0 * stepPos);
         double bass = bassWave * bassEnv * 0.30;
 
-        // 4. 高速科幻琶音（Arpeggio）
         double arpFreq = arpChords[bar][arpPattern[stepInBar]];
         arpPhase += arpFreq / static_cast<double>(sampleRate);
         if (arpPhase >= 1.0) arpPhase -= 1.0;
@@ -229,7 +374,6 @@ static Sound BuildBattleBGM() {
         double arpEnv = (stepPos < 0.005 ? stepPos / 0.005 : 1.0) * std::exp(-18.0 * stepPos);
         double arp = arpWave * arpEnv * 0.16;
 
-        // 5. 後半段（第 4~7 小節）加入熱血主旋律線
         double lead = 0.0;
         if (bar >= 4) {
             double leadFreq = leadNotes[bar][beatInBar];
@@ -242,7 +386,6 @@ static Sound BuildBattleBGM() {
             lead = leadWave * leadEnv * 0.16;
         }
 
-        // 6. 背景和弦鋪底增加厚度
         padPhase1 += arpChords[bar][0] * 0.5 / static_cast<double>(sampleRate);
         padPhase2 += arpChords[bar][2] * 0.5 / static_cast<double>(sampleRate);
         if (padPhase1 >= 1.0) padPhase1 -= 1.0;
@@ -251,7 +394,6 @@ static Sound BuildBattleBGM() {
 
         double mixed = (kick + snare + hat + bass + arp + lead + pad) * 0.72;
 
-        // 頭尾極短平滑淡入淡出，保證無縫循環零爆音
         if (t < 0.012) mixed *= (t / 0.012);
         else if (t > totalDur - 0.012) mixed *= ((totalDur - t) / 0.012);
 
@@ -291,6 +433,10 @@ static void ApplyAudioVolumes(const SynthAudio& audio, const GameSettings& setti
     SetSoundVolume(audio.sfxPickup, sv);
     SetSoundVolume(audio.sfxUltimate, sv);
     SetSoundVolume(audio.sfxAlert, sv);
+    SetSoundVolume(audio.sfxChronoTick, sv);
+    SetSoundVolume(audio.sfxChronoTock, sv);
+    SetSoundVolume(audio.sfxShockwave, sv);
+    SetSoundVolume(audio.sfxLaserLoop, sv);
 }
 
 static void UpdateMusicTrack(SynthAudio& audio, bool wantBattleTrack) {
@@ -339,6 +485,10 @@ static void InitSynthAudio(SynthAudio& audio, const GameSettings& settings) {
     audio.sfxPickup = BuildToneSound(0.17f, 520.0f, 1080.0f, 2, 0.00f, 0.24f);
     audio.sfxUltimate = BuildToneSound(0.36f, 260.0f, 880.0f, 2, 0.14f, 0.32f);
     audio.sfxAlert = BuildToneSound(0.40f, 440.0f, 660.0f, 1, 0.10f, 0.28f);
+    audio.sfxChronoTick = BuildClockTickSound(1046.5f, 0.38f);
+    audio.sfxChronoTock = BuildClockTickSound(784.0f, 0.34f);
+    audio.sfxShockwave = BuildShockwaveSound(0.55f);
+    audio.sfxLaserLoop = BuildLaserSizzleSound(0.28f);
 
     ApplyAudioVolumes(audio, settings);
     PlaySound(audio.bgmMenu);
@@ -365,6 +515,10 @@ static void UnloadSynthAudio(SynthAudio& audio) {
     UnloadSound(audio.sfxPickup);
     UnloadSound(audio.sfxUltimate);
     UnloadSound(audio.sfxAlert);
+    UnloadSound(audio.sfxChronoTick);
+    UnloadSound(audio.sfxChronoTock);
+    UnloadSound(audio.sfxShockwave);
+    UnloadSound(audio.sfxLaserLoop);
     CloseAudioDevice();
     audio.ready = false;
 }
@@ -1010,7 +1164,6 @@ struct ArenaManager {
     bool phase2Announced = false;
     int nextBossDropHp = 0;
 
-    // 階段橫幅動畫狀態
     float bannerTimer = 0.0f;
     float bannerMaxTime = 2.6f;
     const char* bannerText = nullptr;
@@ -1019,6 +1172,10 @@ struct ArenaManager {
 
     float elapsedTime = 0.0f;
     int enemiesDefeated = 0;
+
+    // 大招 1 滴答音效計時
+    float chronoTickTimer = 0.0f;
+    bool chronoTickToggle = false;
 
     bool bossDying = false;
     float bossDeathTimer = 0.0f;
@@ -1061,6 +1218,8 @@ static void ResetGame(Player& player, UltimateSystem& ult, std::vector<Bullet>& 
     arena.nextBossDropHp = BOSS_MAX_HP - BOSS_DROP_HP_STEP;
     arena.elapsedTime = 0.0f;
     arena.enemiesDefeated = 0;
+    arena.chronoTickTimer = 0.0f;
+    arena.chronoTickToggle = false;
     arena.bossDying = false;
     arena.bossDeathTimer = 0.0f;
     arena.bossExplosionTick = 0.0f;
@@ -1198,7 +1357,6 @@ static void UpdateArena(ArenaManager& arena, std::vector<Enemy>& enemies,
     }
 }
 
-// 強化版階段橫幅（展開飾帶＋雙層發光線＋放大主副標題＋平滑淡入淡出）
 static void DrawStageBanner(const ArenaManager& arena) {
     if (arena.bannerTimer <= 0.0f || arena.bannerText == nullptr) return;
 
@@ -1209,24 +1367,21 @@ static void DrawStageBanner(const ArenaManager& arena) {
     if (alpha < 0.0f) alpha = 0.0f;
 
     float expand = (elapsed < 0.28f) ? (elapsed / 0.28f) : 1.0f;
-    expand = 1.0f - (1.0f - expand) * (1.0f - expand); // ease-out
+    expand = 1.0f - (1.0f - expand) * (1.0f - expand);
 
     const float bandY = 232.0f;
     const float bandH = 104.0f;
     const float centerX = SCREEN_WIDTH * 0.5f;
     const float halfLineW = (SCREEN_WIDTH * 0.42f) * expand;
 
-    // 深空科技感半透明橫幅底帶
     DrawRectangle(0, static_cast<int>(bandY), SCREEN_WIDTH, static_cast<int>(bandH),
         Fade(Color{ 6, 10, 24, 255 }, 0.72f * alpha));
 
-    // 上下中央往兩側展開的發光飾線
     DrawLineEx({ centerX - halfLineW, bandY }, { centerX + halfLineW, bandY },
         3.0f, Fade(arena.bannerColor, 0.92f * alpha));
     DrawLineEx({ centerX - halfLineW, bandY + bandH }, { centerX + halfLineW, bandY + bandH },
         3.0f, Fade(arena.bannerColor, 0.92f * alpha));
 
-    // 兩側菱形能量節點
     if (expand > 0.3f) {
         DrawCircleV({ centerX - halfLineW, bandY }, 4.0f, Fade(WHITE, alpha));
         DrawCircleV({ centerX + halfLineW, bandY }, 4.0f, Fade(WHITE, alpha));
@@ -1234,7 +1389,6 @@ static void DrawStageBanner(const ArenaManager& arena) {
         DrawCircleV({ centerX + halfLineW, bandY + bandH }, 4.0f, Fade(WHITE, alpha));
     }
 
-    // 放大主標題（48px，含發光陰影）
     const int titleSize = 48;
     int titleW = MeasureGameText(arena.bannerText, titleSize);
     int tx = (SCREEN_WIDTH - titleW) / 2;
@@ -1242,7 +1396,6 @@ static void DrawStageBanner(const ArenaManager& arena) {
     DrawGameText(arena.bannerText, tx + 3, ty + 3, titleSize, Fade(BLACK, 0.75f * alpha));
     DrawGameText(arena.bannerText, tx, ty, titleSize, Fade(arena.bannerColor, alpha));
 
-    // 副標題
     if (arena.bannerSubText != nullptr) {
         const int subSize = 18;
         int subW = MeasureGameText(arena.bannerSubText, subSize);
@@ -1268,7 +1421,6 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     bool godMode, bool showDebug) {
     const KeyBindings& k = settings.keys;
 
-    // 左上角狀態條（全部文字置中，SHIELD 與 DASH 簡化名稱）
     const int barX = 20;
     const int barW = 220;
 
@@ -1282,7 +1434,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawCenteredBarText(TextFormat("HP %d / %d", player.hp, player.maxHp),
         barX, hpY, barW, hpH, 15, (hpRatio > 0.35f) ? BLACK : WHITE, hpRatio <= 0.35f);
 
-    // 2. 護盾條（只顯示 SHIELD）
+    // 2. 護盾條
     const int shY = 48;
     const int shH = 18;
     DrawRectangle(barX, shY, barW, shH, DARKGRAY);
@@ -1293,7 +1445,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawCenteredBarText("SHIELD", barX, shY, barW, shH, 13,
         (player.shieldLayers > 0) ? BLACK : LIGHTGRAY);
 
-    // 3. Dash 冷卻條（只顯示 DASH）
+    // 3. Dash 冷卻條
     const int dsY = 72;
     const int dsH = 18;
     float dashReady = 1.0f - (player.dashCooldownTimer / DASH_COOLDOWN);
@@ -1306,7 +1458,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
     DrawCenteredBarText("DASH", barX, dsY, barW, dsH, 13,
         (dashReady >= 1.0f) ? BLACK : WHITE, dashReady < 1.0f);
 
-    // 4. 限時道具 Buff 條（同步置中）
+    // 4. 限時道具 Buff 條
     int buffY = 98;
     if (player.twinShotTimer > 0.0f) {
         float r = player.twinShotTimer / PICKUP_BUFF_DURATION;
@@ -1326,7 +1478,7 @@ static void DrawHUD(const Player& player, const ArenaManager& arena,
             barX, buffY, barW, 17, 12, (r > 0.4f) ? BLACK : WHITE, r <= 0.4f);
     }
 
-    // 右上角（精簡為只顯示 SCORE，與右側邊界對齊）
+    // 右上角分數
     const char* scoreStr = TextFormat("SCORE: %d", score);
     int scoreW = MeasureGameText(scoreStr, 26);
     DrawGameText(scoreStr, SCREEN_WIDTH - scoreW - 22, 18, 26, WHITE);
@@ -1648,11 +1800,11 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
         const float secGap = 18.0f;
         const float contentHeight =
             14.0f
-            + (secHeaderH + 5.0f * keyStep + secGap) // 1. Flight & Combat (5 cards)
-            + (secHeaderH + 4.0f * keyStep + secGap) // 2. 4 Tactical Ultimates (4 cards)
-            + (secHeaderH + 4.0f * pickupStep + secGap) // 3. Field Drops (4 cards)
-            + (secHeaderH + 3.0f * mechStep + secGap) // 4. Combat & Boss Mechanics (3 cards)
-            + (secHeaderH + 4.0f * keyStep + 10.0f); // 5. System & Showcase (4 cards)
+            + (secHeaderH + 5.0f * keyStep + secGap)
+            + (secHeaderH + 4.0f * keyStep + secGap)
+            + (secHeaderH + 4.0f * pickupStep + secGap)
+            + (secHeaderH + 3.0f * mechStep + secGap)
+            + (secHeaderH + 4.0f * keyStep + 10.0f);
 
         float maxScroll = contentHeight - viewRect.height;
         if (maxScroll < 0.0f) maxScroll = 0.0f;
@@ -1679,7 +1831,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
 
         float curY = viewRect.y + 14.0f - howToPlayScroll;
 
-        // --- Section 1: 飛行與戰鬥操作 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "1. FLIGHT & COMBAT CONTROLS", SKYBLUE, viewRect);
         curY += secHeaderH;
 
@@ -1721,7 +1872,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += keyStep + secGap;
 
-        // --- Section 2: 四大戰術大招 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "2. FOUR TACTICAL ULTIMATES", GOLD, viewRect);
         curY += secHeaderH;
 
@@ -1753,7 +1903,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             MAGENTA, viewRect);
         curY += keyStep + secGap;
 
-        // --- Section 3: 場上掉落物 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "3. FIELD DROPS", GREEN, viewRect);
         curY += secHeaderH;
 
@@ -1781,7 +1930,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += pickupStep + secGap;
 
-        // --- Section 4: 核心戰鬥與 Boss 機制 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "4. COMBAT & BOSS MECHANICS", Color{ 110, 235, 255, 255 }, viewRect);
         curY += secHeaderH;
 
@@ -1806,7 +1954,6 @@ static bool DrawSettingsScreenUI(GameSettings& settings, const SynthAudio& audio
             GOLD, viewRect);
         curY += mechStep + secGap;
 
-        // --- Section 5: 系統與展示快捷鍵 ---
         DrawGuideSectionHeader(cardX, curY, cardW, "5. SYSTEM & SHOWCASE SHORTCUTS", LIGHTGRAY, viewRect);
         curY += secHeaderH;
 
@@ -2165,18 +2312,56 @@ int main() {
                     enemyAliveBeforeUlt[i] = enemies[i].active;
                 }
 
-                bool wasUltActive = IsUltimateActive(ult);
-                bool wasNovaActive = ult.novaActive;
+                bool wasChrono = (ult.chronoTimer > 0.0f);
+                bool wasNova = ult.novaActive;
+                bool wasRestore = (ult.restoreTimer > 0.0f);
+                bool wasLaser = (ult.laserTimer > 0.0f);
                 UpdateUltimate(ult, player, bullets, enemies, pickups, settings.keys,
                     score, ultActiveDt, skillCdDt, allowUltCast);
 
-                if ((!wasUltActive && IsUltimateActive(ult)) || (!wasNovaActive && ult.novaActive)) {
-                    TriggerShake(shake, 6.5f, 0.22f);
+                bool startedChrono = (!wasChrono && ult.chronoTimer > 0.0f);
+                bool startedNova = (!wasNova && ult.novaActive);
+                bool startedRestore = (!wasRestore && ult.restoreTimer > 0.0f);
+                bool startedLaser = (!wasLaser && ult.laserTimer > 0.0f);
+
+                if (startedChrono || startedNova || startedRestore || startedLaser) {
+                    TriggerShake(shake, startedNova ? 9.5f : 6.5f, startedNova ? 0.30f : 0.22f);
                     SpawnParticles(particles, player.pos, 24, 110.0f, 320.0f, 3.0f, 5.8f, 0.28f, 0.56f, ultColor);
-                    PlaySfx(audio, settings, audio.sfxUltimate);
+                    if (startedNova) {
+                        PlaySfx(audio, settings, audio.sfxShockwave);
+                    }
+                    else if (startedChrono) {
+                        PlaySfx(audio, settings, audio.sfxUltimate);
+                        arena.chronoTickTimer = 0.0f;
+                        arena.chronoTickToggle = false;
+                    }
+                    else if (startedRestore) {
+                        PlaySfx(audio, settings, audio.sfxUltimate);
+                    }
                 }
+
+                // 大招 1（Chrono Aegis）持續期間：每 0.45 秒交替播放「滴—答」聲
+                if (ult.chronoTimer > 0.0f) {
+                    arena.chronoTickTimer -= ultActiveDt;
+                    if (arena.chronoTickTimer <= 0.0f) {
+                        arena.chronoTickTimer = 0.45f;
+                        PlaySfx(audio, settings, arena.chronoTickToggle ? audio.sfxChronoTock : audio.sfxChronoTick);
+                        arena.chronoTickToggle = !arena.chronoTickToggle;
+                    }
+                }
+                else {
+                    arena.chronoTickTimer = 0.0f;
+                    arena.chronoTickToggle = false;
+                }
+
+                // 大招 4（Hyper Laser）持續期間：微幅震動與連續滋滋聲
                 if (IsUltimateChannelingLaser(ult)) {
                     TriggerShake(shake, 1.5f, 0.08f);
+                    if (audio.ready && !settings.muted && settings.masterVolume > 0.001f && settings.sfxVolume > 0.001f) {
+                        if (!IsSoundPlaying(audio.sfxLaserLoop)) {
+                            PlaySound(audio.sfxLaserLoop);
+                        }
+                    }
                 }
 
                 for (size_t i = 0; i < enemies.size(); ++i) {
@@ -2210,7 +2395,7 @@ int main() {
                     arena.bossShockwaveHitPlayer = false;
                     TriggerShake(shake, 11.0f, 0.38f);
                     SpawnParticles(particles, activeBoss->pos, 60, 160.0f, 480.0f, 4.0f, 8.5f, 0.45f, 0.85f, GOLD);
-                    PlaySfx(audio, settings, audio.sfxUltimate);
+                    PlaySfx(audio, settings, audio.sfxShockwave);
                 }
                 if (arena.bossShockwaveActive) {
                     arena.bossShockwaveRadius += 1550.0f * dt * totalSlow;
@@ -2401,6 +2586,17 @@ int main() {
             else if (IsKeyPressed(KEY_B)) {
                 state = GameState::MENU;
             }
+        }
+
+        // 確保離開雷射、暫停、靜音或進入死亡演出時，雷射滋滋聲立即停止
+        bool laserShouldSound = (state == GameState::PLAYING) &&
+            !arena.bossDying && !arena.playerDying &&
+            IsUltimateChannelingLaser(ult) &&
+            !settings.muted &&
+            settings.masterVolume > 0.001f &&
+            settings.sfxVolume > 0.001f;
+        if (!laserShouldSound && audio.ready && IsSoundPlaying(audio.sfxLaserLoop)) {
+            StopSound(audio.sfxLaserLoop);
         }
 
         Vector2 shakeOffset = (state == GameState::PLAYING || state == GameState::GAME_OVER || state == GameState::WIN)
