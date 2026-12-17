@@ -1,67 +1,76 @@
 #include "bullet.h"
-#include "config.h"
 #include <algorithm>
 #include <cmath>
 
-void SpawnBullet(std::vector<Bullet>& bullets, Vector2 pos, Vector2 dir,
-    float speed, float radius, float length, int damage, bool fromPlayer, Color color) {
-    float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (len < 0.0001f) return;
+namespace PhantomDash {
 
-    Bullet b;
-    b.pos = pos;
-    b.vel = { (dir.x / len) * speed, (dir.y / len) * speed };
-    b.radius = radius;
-    b.length = length;
-    b.damage = damage;
-    b.fromPlayer = fromPlayer;
-    b.active = true;
-    b.color = color;
-    bullets.push_back(b);
-}
+    Bullet::Bullet(Vector2 origin, Vector2 dir, float speed, float radius,
+        float length, int damage, bool fromPlayer, Color color)
+        : Entity(origin, radius, true),
+        vel_{ dir.x * speed, dir.y * speed },
+        length_(length),
+        damage_(damage),
+        fromPlayer_(fromPlayer),
+        color_(color) {
+    }
 
-void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
-    if (dt <= 0.0f) return;
+    void Bullet::Update(float dt) {
+        if (!active_ || dt <= 0.0f) return;
 
-    const float margin = 60.0f;
-    for (auto& b : bullets) {
-        if (!b.active) continue;
+        pos_.x += vel_.x * dt;
+        pos_.y += vel_.y * dt;
 
-        b.pos.x += b.vel.x * dt;
-        b.pos.y += b.vel.y * dt;
-
-        if (b.pos.x < -margin || b.pos.x > SCREEN_WIDTH + margin ||
-            b.pos.y < -margin || b.pos.y > SCREEN_HEIGHT + margin) {
-            b.active = false;
+        const float margin = 64.0f;
+        if (pos_.x < -margin || pos_.x > SCREEN_WIDTH + margin ||
+            pos_.y < -margin || pos_.y > SCREEN_HEIGHT + margin) {
+            active_ = false;
         }
     }
 
-    bullets.erase(
-        std::remove_if(bullets.begin(), bullets.end(),
-            [](const Bullet& b) { return !b.active; }),
-        bullets.end()
-    );
-}
+    void Bullet::Draw() const {
+        if (!active_) return;
 
-void DrawBullets(const std::vector<Bullet>& bullets) {
-    for (const auto& b : bullets) {
-        if (!b.active) continue;
+        float speed = std::sqrt(vel_.x * vel_.x + vel_.y * vel_.y);
+        if (length_ > radius_ * 2.2f && speed > 0.001f) {
+            Vector2 dir = { vel_.x / speed, vel_.y / speed };
+            Vector2 tail = { pos_.x - dir.x * length_, pos_.y - dir.y * length_ };
+            Vector2 head = { pos_.x + dir.x * (radius_ * 0.45f), pos_.y + dir.y * (radius_ * 0.45f) };
 
-        float speedLen = std::sqrt(b.vel.x * b.vel.x + b.vel.y * b.vel.y);
-        if (b.length > 0.1f && speedLen > 0.0001f) {
-            Vector2 dir = { b.vel.x / speedLen, b.vel.y / speedLen };
-            float halfLen = b.length * 0.5f;
-            Vector2 tail = { b.pos.x - dir.x * halfLen, b.pos.y - dir.y * halfLen };
-            Vector2 head = { b.pos.x + dir.x * halfLen, b.pos.y + dir.y * halfLen };
-
-            DrawLineEx(tail, head, b.radius * 2.0f, b.color);
-            DrawCircleV(tail, b.radius, b.color);
-            DrawCircleV(head, b.radius, b.color);
-            DrawLineEx(tail, head, b.radius * 0.85f, WHITE);
+            DrawLineEx(tail, head, radius_ * 2.6f, Fade(color_, 0.28f));
+            DrawLineEx(tail, head, radius_ * 1.45f, color_);
+            DrawLineEx({ pos_.x - dir.x * (length_ * 0.55f), pos_.y - dir.y * (length_ * 0.55f) },
+                head, radius_ * 0.65f, WHITE);
+            DrawCircleV(pos_, radius_ * 0.72f, WHITE);
         }
         else {
-            DrawCircleV(b.pos, b.radius, b.color);
-            DrawCircleV(b.pos, b.radius * 0.45f, WHITE);
+            DrawCircleV(pos_, radius_ * 1.65f, Fade(color_, 0.26f));
+            DrawCircleV(pos_, radius_, color_);
+            DrawCircleV(pos_, radius_ * 0.48f, WHITE);
         }
     }
-}
+
+    void SpawnBullet(std::vector<Bullet>& bullets, Vector2 origin, Vector2 dir,
+        float speed, float radius, float length, int damage,
+        bool fromPlayer, Color color) {
+        bullets.emplace_back(origin, dir, speed, radius, length, damage, fromPlayer, color);
+    }
+
+    void UpdateBullets(std::vector<Bullet>& bullets, float dt) {
+        if (dt <= 0.0f) return;
+        for (auto& b : bullets) {
+            b.Update(dt);
+        }
+        bullets.erase(
+            std::remove_if(bullets.begin(), bullets.end(),
+                [](const Bullet& b) { return !b.IsActive(); }),
+            bullets.end()
+        );
+    }
+
+    void DrawBullets(const std::vector<Bullet>& bullets) {
+        for (const auto& b : bullets) {
+            b.Draw();
+        }
+    }
+
+} // namespace PhantomDash
