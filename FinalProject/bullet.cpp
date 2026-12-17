@@ -31,16 +31,33 @@ namespace PhantomDash {
         if (!active_) return;
 
         float speed = std::sqrt(vel_.x * vel_.x + vel_.y * vel_.y);
-        if (length_ > radius_ * 2.2f && speed > 0.001f) {
+        if (length_ > 0.0f && speed > 0.001f) {
             Vector2 dir = { vel_.x / speed, vel_.y / speed };
-            Vector2 tail = { pos_.x - dir.x * length_, pos_.y - dir.y * length_ };
-            Vector2 head = { pos_.x + dir.x * (radius_ * 0.45f), pos_.y + dir.y * (radius_ * 0.45f) };
 
-            DrawLineEx(tail, head, radius_ * 2.6f, Fade(color_, 0.28f));
-            DrawLineEx(tail, head, radius_ * 1.45f, color_);
-            DrawLineEx({ pos_.x - dir.x * (length_ * 0.55f), pos_.y - dir.y * (length_ * 0.55f) },
-                head, radius_ * 0.65f, WHITE);
-            DrawCircleV(pos_, radius_ * 0.72f, WHITE);
+            // 長度與寬度控制（要再短改小 segLen 係數，要再寬調大 bodyThick 係數）
+            float segLen = fromPlayer_
+                ? std::max(length_ * 0.75f, radius_ * 1.0f)   // 玩家子彈
+                : std::max(length_ * 0.85f, radius_ * 0.5f);  // 敵人與 Boss 彈幕
+            float auraThick = radius_ * 2.85f;
+            float bodyThick = radius_ * 1.95f;
+            float coreThick = radius_ * 0.95f;
+
+            Vector2 head = { pos_.x + dir.x * (segLen * 0.25f), pos_.y + dir.y * (segLen * 0.25f) };
+            Vector2 tail = { pos_.x - dir.x * (segLen * 0.75f), pos_.y - dir.y * (segLen * 0.75f) };
+
+            // 1. 外層寬輝光
+            DrawLineEx(tail, head, auraThick, Fade(color_, 0.24f));
+            DrawCircleV(pos_, auraThick * 0.55f, Fade(color_, 0.20f));
+
+            // 2. 飽滿實心電漿主光束（圓頭膠囊外型）
+            DrawLineEx(tail, head, bodyThick, color_);
+            DrawCircleV(head, bodyThick * 0.5f, color_);
+            DrawCircleV(tail, bodyThick * 0.5f, color_);
+
+            // 3. 加粗亮白雷射光芯
+            DrawLineEx(tail, head, coreThick, WHITE);
+            DrawCircleV(head, coreThick * 0.5f, WHITE);
+            DrawCircleV(tail, coreThick * 0.5f, WHITE);
         }
         else {
             DrawCircleV(pos_, radius_ * 1.65f, Fade(color_, 0.26f));
