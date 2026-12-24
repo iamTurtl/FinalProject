@@ -1,0 +1,20 @@
+var searchData=
+[
+  ['screen_5fheight_0',['SCREEN_HEIGHT',['../namespace_phantom_dash.html#a11c0ea8758ac4ddaa6e9461d4634481c',1,'PhantomDash']]],
+  ['screen_5fwidth_1',['SCREEN_WIDTH',['../namespace_phantom_dash.html#ad39a6eb27f8eb451f98d5751f88ab793',1,'PhantomDash']]],
+  ['sfxvolume_2',['sfxVolume',['../struct_phantom_dash_1_1_game_settings.html#a865f309ca643ac5d201738031b0289c1',1,'PhantomDash::GameSettings']]],
+  ['shoot_3',['shoot',['../struct_phantom_dash_1_1_key_bindings.html#a3a9dcae39307dd7495e5bda51490b0d5',1,'PhantomDash::KeyBindings']]],
+  ['sniper_5fbullet_5fdamage_4',['SNIPER_BULLET_DAMAGE',['../namespace_phantom_dash.html#a7cb59ce8137f12dbc701028edfcd2451',1,'PhantomDash']]],
+  ['sniper_5fbullet_5flength_5',['SNIPER_BULLET_LENGTH',['../namespace_phantom_dash.html#aa617baaa842bf3818e6ec6ee190c1cec',1,'PhantomDash']]],
+  ['sniper_5fbullet_5fradius_6',['SNIPER_BULLET_RADIUS',['../namespace_phantom_dash.html#a7ee8fa9cb00d09b7d7cf62449f255f28',1,'PhantomDash']]],
+  ['sniper_5fbullet_5fspeed_7',['SNIPER_BULLET_SPEED',['../namespace_phantom_dash.html#af046fcff3aac3139918118a4d178e81e',1,'PhantomDash']]],
+  ['sniper_5fcharge_5ftime_8',['SNIPER_CHARGE_TIME',['../namespace_phantom_dash.html#aeccc4044dc8aad33c67655a4491c828c',1,'PhantomDash']]],
+  ['sniper_5fcontact_5fdamage_9',['SNIPER_CONTACT_DAMAGE',['../namespace_phantom_dash.html#aeeea46fe2567bbff6a30ede0cc282ed3',1,'PhantomDash']]],
+  ['sniper_5ffire_5fcooldown_10',['SNIPER_FIRE_COOLDOWN',['../namespace_phantom_dash.html#aaac5bf3e91273ffd5dac5723ec872e6e',1,'PhantomDash']]],
+  ['sniper_5flock_5ftime_11',['SNIPER_LOCK_TIME',['../namespace_phantom_dash.html#a4e525f912d14764729d0fdd5eff2846a',1,'PhantomDash']]],
+  ['sniper_5fmax_5fhp_12',['SNIPER_MAX_HP',['../namespace_phantom_dash.html#a94d833a30deecc1a513f7cc42e66fef3',1,'PhantomDash']]],
+  ['sniper_5fpreferred_5fdist_13',['SNIPER_PREFERRED_DIST',['../namespace_phantom_dash.html#ab53eb6b115e1652ccfecc17bcba7d303',1,'PhantomDash']]],
+  ['sniper_5fradius_14',['SNIPER_RADIUS',['../namespace_phantom_dash.html#a4f8db203c46bfdf6ffd0bb9f3c39a669',1,'PhantomDash']]],
+  ['sniper_5fscore_15',['SNIPER_SCORE',['../namespace_phantom_dash.html#a5daf58d3c10fb3cc6e645edefd1e0203',1,'PhantomDash']]],
+  ['sniper_5fspeed_16',['SNIPER_SPEED',['../namespace_phantom_dash.html#a1b58495f447b93aee535a8d0cd505659',1,'PhantomDash']]]
+];

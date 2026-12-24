@@ -1,0 +1,25 @@
+var class_phantom_dash_1_1_enemy =
+[
+    [ "Enemy", "class_phantom_dash_1_1_enemy.html#aff8f82091f7b44a3948feac097d21a4a", null ],
+    [ "ApplyKnockback", "class_phantom_dash_1_1_enemy.html#a9b92bfc8f11267571b2ba4496ec36d21", null ],
+    [ "BreakShield", "class_phantom_dash_1_1_enemy.html#a8bce8d43d5bdbfc0b91817dfbb29bae5", null ],
+    [ "ConsumePhase2Shockwave", "class_phantom_dash_1_1_enemy.html#a07faf0af62c33385cbe1af21e93bd36d", null ],
+    [ "DamageShield", "class_phantom_dash_1_1_enemy.html#a5d4629d71cf6128f3e2f0f93e0980b0a", null ],
+    [ "Draw", "class_phantom_dash_1_1_enemy.html#a2c922938b80581bce6d85b61788abe32", null ],
+    [ "ForcePhase2", "class_phantom_dash_1_1_enemy.html#a3878bb1b58f88a6344f47c4db789358f", null ],
+    [ "GetBossPhase", "class_phantom_dash_1_1_enemy.html#a68a24ce97722741a035c26503f72ceed", null ],
+    [ "GetContactDamage", "class_phantom_dash_1_1_enemy.html#ab0540b1ca074362edca3b5b42a846efc", null ],
+    [ "GetGuardOrbitAngle", "class_phantom_dash_1_1_enemy.html#ab99512f8d3769b8499086b4b686b37e1", null ],
+    [ "GetHp", "class_phantom_dash_1_1_enemy.html#a1a9036f7fdca4faf9417bcfa7c990159", null ],
+    [ "GetMaxHp", "class_phantom_dash_1_1_enemy.html#a5e34caecad8ecbf1b9f2112eaffcb459", null ],
+    [ "GetMaxShieldHp", "class_phantom_dash_1_1_enemy.html#a553ba2fef2c53550d35f45b8848e59b7", null ],
+    [ "GetScoreValue", "class_phantom_dash_1_1_enemy.html#afccf280d90bec2cbedf062cecfd81ce6", null ],
+    [ "GetShieldFlashTimer", "class_phantom_dash_1_1_enemy.html#a772e7b8abcda1872a06dda455469be6b", null ],
+    [ "GetShieldHp", "class_phantom_dash_1_1_enemy.html#a914196f7fc36670d0e6e71b764e950df", null ],
+    [ "GetType", "class_phantom_dash_1_1_enemy.html#aad8af89f4a069a52546c4a605bfc9058", null ],
+    [ "IsInvulnerable", "class_phantom_dash_1_1_enemy.html#a4a61669a62c3ecd552fa318315d47b2b", null ],
+    [ "SetMergedShieldHp", "class_phantom_dash_1_1_enemy.html#abd15e4683c21f179b74cfea5012c811c", null ],
+    [ "TakeDamage", "class_phantom_dash_1_1_enemy.html#a06a3cf0200c1a16b7709b1fb535c88b4", null ],
+    [ "TryBlockWithShield", "class_phantom_dash_1_1_enemy.html#aaa154dca9dc8fd27962876ce47bf04a2", null ],
+    [ "Update", "class_phantom_dash_1_1_enemy.html#aeddcd6cf8a98a38596471881aa53cb68", null ]
+];

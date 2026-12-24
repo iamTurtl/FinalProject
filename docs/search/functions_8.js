@@ -1,0 +1,21 @@
+var searchData=
+[
+  ['init_0',['Init',['../class_phantom_dash_1_1_audio_engine.html#aa41a23352d5c867ecb0b569ce0a55df7',1,'PhantomDash::AudioEngine::Init()'],['../class_phantom_dash_1_1_space_background.html#a7dfc383718ac42b89acbbc0160207c14',1,'PhantomDash::SpaceBackground::Init()']]],
+  ['initgamefont_1',['InitGameFont',['../namespace_phantom_dash.html#a7f607d0acd2180b1deaa0fdf8ab6f07d',1,'PhantomDash']]],
+  ['isactive_2',['IsActive',['../class_phantom_dash_1_1_entity.html#ac2b032001129540d8fbcb7b0dee3db44',1,'PhantomDash::Entity::IsActive()'],['../class_phantom_dash_1_1_ultimate_system.html#a216d8dae9e9f5bbe2ebcbe26685ea892',1,'PhantomDash::UltimateSystem::IsActive()']]],
+  ['isbossdying_3',['IsBossDying',['../class_phantom_dash_1_1_arena_manager.html#a5482097e5ce53cec32ce3a8a3cb60f70',1,'PhantomDash::ArenaManager']]],
+  ['ischannelinglaser_4',['IsChannelingLaser',['../class_phantom_dash_1_1_ultimate_system.html#a5add1e744bf913be0ce7f3b46a22999a',1,'PhantomDash::UltimateSystem']]],
+  ['ischronoactive_5',['IsChronoActive',['../class_phantom_dash_1_1_ultimate_system.html#ab48154bb2f40a8018fe2305eee56e64b',1,'PhantomDash::UltimateSystem']]],
+  ['isdashing_6',['IsDashing',['../class_phantom_dash_1_1_player.html#a00075691fcbf7f0b10176f5c914b0bf1',1,'PhantomDash::Player']]],
+  ['isfromplayer_7',['IsFromPlayer',['../class_phantom_dash_1_1_bullet.html#abb064107aaaa37ff6658b9f79478854c',1,'PhantomDash::Bullet']]],
+  ['isinputdown_8',['IsInputDown',['../namespace_phantom_dash.html#a72bf278382a2dcf9cbb46a50b4898613',1,'PhantomDash']]],
+  ['isinputpressed_9',['IsInputPressed',['../namespace_phantom_dash.html#a235feef60d8bd6665d6923dbb08890b1',1,'PhantomDash']]],
+  ['isinvincible_10',['IsInvincible',['../class_phantom_dash_1_1_player.html#a0b56399e68d88f8112b8e7a6b04dfb57',1,'PhantomDash::Player']]],
+  ['isinvulnerable_11',['IsInvulnerable',['../class_phantom_dash_1_1_enemy.html#a4a61669a62c3ecd552fa318315d47b2b',1,'PhantomDash::Enemy']]],
+  ['isnovaactive_12',['IsNovaActive',['../class_phantom_dash_1_1_ultimate_system.html#a1763c0d301323384c85bf8f467c33c26',1,'PhantomDash::UltimateSystem']]],
+  ['isplayerdying_13',['IsPlayerDying',['../class_phantom_dash_1_1_arena_manager.html#a5d7f7e6b49b0ff68f6b6f42d1f213488',1,'PhantomDash::ArenaManager']]],
+  ['isplayersecondblastdone_14',['IsPlayerSecondBlastDone',['../class_phantom_dash_1_1_arena_manager.html#ac8622679fb545905653dbe46121cd453',1,'PhantomDash::ArenaManager']]],
+  ['isready_15',['IsReady',['../class_phantom_dash_1_1_ultimate_system.html#ad89d414cdaaec56597555716025d653e',1,'PhantomDash::UltimateSystem']]],
+  ['isrestoreactive_16',['IsRestoreActive',['../class_phantom_dash_1_1_ultimate_system.html#a23042d221fce106c75019198da40f300',1,'PhantomDash::UltimateSystem']]],
+  ['iswheelopen_17',['IsWheelOpen',['../class_phantom_dash_1_1_ultimate_system.html#a0158143c4d1203a34053f6f87160e28a',1,'PhantomDash::UltimateSystem']]]
+];
